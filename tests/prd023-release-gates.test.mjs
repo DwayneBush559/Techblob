@@ -165,7 +165,11 @@ test("PRD-023 GATE 3: VAST 4.0 / VMAP parser blocks XXE & SSRF and degrades clea
   // 5. Timeout / broken ad server degrades cleanly to null without throwing
   const slowFetch = (_url, init) =>
     new Promise((_resolve, reject) => {
-      init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      const keepAlive = setTimeout(() => reject(new Error("fallback-timeout")), 500);
+      init?.signal?.addEventListener("abort", () => {
+        clearTimeout(keepAlive);
+        reject(new Error("aborted"));
+      });
     });
   const timedOut = await resolvePrerollAd("cvideo123", {
     vastTagUrl: "https://pubads.g.doubleclick.net/gampad/slow",
