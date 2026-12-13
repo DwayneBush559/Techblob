@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { redis } from "@/lib/redis";
 import { viewerHashFromRequest } from "@/lib/auth";
-import { slugify } from "@/lib/youtube";
+import { classifyTechVideoPillar, slugify } from "@/lib/youtube";
+import { TECH_CATEGORIES } from "@/lib/techblob";
 import { invalidateTrendingCache } from "@/lib/trending";
 
 export const runtime = "nodejs";
@@ -19,7 +20,9 @@ export const runtime = "nodejs";
 // into the staff moderation queue instead (status PENDING).
 // ---------------------------------------------------------------------------
 
-const AUTO_APPROVE = true;
+// AUTO_APPROVE defaults off so unreviewed community links enter staff moderation
+// unless explicitly opted in via TECHBLOB_AUTO_APPROVE_SUBMISSIONS=1.
+const AUTO_APPROVE = process.env.TECHBLOB_AUTO_APPROVE_SUBMISSIONS === "1";
 const MAX_SUBMISSIONS_PER_HOUR = 5;
 
 const bodySchema = z.object({
@@ -144,10 +147,27 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    let resolvedCategoryId: string | null = null;
     if (parsed.data.categoryId) {
       const cat = await prisma.category.findUnique({ where: { id: parsed.data.categoryId } });
       if (!cat) {
         return NextResponse.json({ error: "Unknown category" }, { status: 400 });
+      }
+      resolvedCategoryId = cat.id;
+    } else {
+      const autoSlug = classifyTechVideoPillar(meta.title, "", "builder-breakdowns");
+      const metaCat = TECH_CATEGORIES.find((c) => c.slug === autoSlug);
+      if (metaCat) {
+        const upserted = await prisma.category.upsert({
+          where: { slug: metaCat.slug },
+          update: {},
+          create: {
+            slug: metaCat.slug,
+            name: metaCat.name,
+            sortOrder: TECH_CATEGORIES.findIndex((c) => c.slug === metaCat.slug),
+          },
+        });
+        resolvedCategoryId = upserted.id;
       }
     }
 
@@ -175,7 +195,7 @@ export async function POST(req: NextRequest) {
         status: AUTO_APPROVE ? "APPROVED" : "PENDING",
         publishedAt: AUTO_APPROVE ? new Date() : null,
         uploaderId: submitter.id,
-        categoryId: parsed.data.categoryId ?? null,
+        categoryId: resolvedCategoryId,
       },
       select: { slug: true, status: true },
     });

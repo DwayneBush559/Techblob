@@ -32,6 +32,8 @@ export default function TrendingSidebar({ items }: { items: TrendingVideo[] }) {
                         src={video.thumbnailUrl}
                         alt=""
                         fill
+                        loading="eager"
+                        unoptimized={video.thumbnailUrl.startsWith("/api/")}
                         sizes="96px"
                         className="object-cover"
                       />

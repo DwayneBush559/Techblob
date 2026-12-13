@@ -21,6 +21,7 @@ interface InfiniteFeedProps {
   category?: string;
   author?: string;
   q?: string;
+  excludeId?: string;
 }
 
 export default function InfiniteFeed({
@@ -29,8 +30,11 @@ export default function InfiniteFeed({
   category,
   author,
   q,
+  excludeId,
 }: InfiniteFeedProps) {
-  const [items, setItems] = useState<VideoCardDto[]>(initialItems);
+  const [items, setItems] = useState<VideoCardDto[]>(
+    excludeId ? initialItems.filter((v) => v.id !== excludeId) : initialItems,
+  );
   const [cursor, setCursor] = useState<string | null>(initialCursor);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -55,8 +59,9 @@ export default function InfiniteFeed({
       const page = (await res.json()) as FeedPageDto;
 
       setItems((prev) => {
-        // Guard against duplicates if a video moved between pages mid-scroll.
+        // Guard against duplicates if a video moved between pages mid-scroll or was pinned at slot 0.
         const seen = new Set(prev.map((v) => v.id));
+        if (excludeId) seen.add(excludeId);
         return [...prev, ...page.items.filter((v) => !seen.has(v.id))];
       });
       setCursor(page.nextCursor);
@@ -67,7 +72,7 @@ export default function InfiniteFeed({
       inFlightRef.current = false;
       setIsLoading(false);
     }
-  }, [cursor, category, author, q]);
+  }, [cursor, category, author, q, excludeId]);
 
   useEffect(() => {
     const sentinel = sentinelRef.current;

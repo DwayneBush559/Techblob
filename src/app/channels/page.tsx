@@ -2,21 +2,19 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/prisma";
 import { CHANNELS } from "@/lib/youtube";
+import { TECH_CATEGORIES } from "@/lib/techblob";
 import AdBanner from "@/components/AdBanner";
 
 export const metadata: Metadata = {
   title: "Channels",
-  description: "The tech, AI, and coding creators featured on Techblob.",
+  description: "The tech, AI, and coding creators featured on TechBlob.",
 };
 
 export const revalidate = 300;
 
-const CATEGORY_LABEL: Record<string, string> = {
-  tech: "Tech",
-  ai: "AI",
-  coding: "Coding",
-  gadgets: "Gadgets",
-};
+const CATEGORY_LABEL: Record<string, string> = Object.fromEntries(
+  TECH_CATEGORIES.map((c) => [c.slug, c.name]),
+);
 
 export default async function ChannelsPage() {
   // Video counts per channel, one grouped query.
