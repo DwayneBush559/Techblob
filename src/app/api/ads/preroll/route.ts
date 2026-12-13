@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { selectPrerollAd } from "@/lib/ads";
+import { resolvePrerollAd } from "@/lib/ads";
 
 export const runtime = "nodejs";
 
 const querySchema = z.object({ videoId: z.string().cuid() });
 
 /**
- * GET /api/ads/preroll?videoId=... — ad decision endpoint.
- * Simulated here; production swaps the body of selectPrerollAd for a
- * VAST/VMAP exchange call without touching the player.
+ * GET /api/ads/preroll?videoId=... — server-side VAST 4.0 / VMAP ad decision.
+ * Returns only sanitized media/click/tracking URLs; raw VAST XML is never
+ * reflected to the client, and timeouts or empty fills cleanly return { ad: null }.
  */
 export async function GET(req: NextRequest) {
   const parsed = querySchema.safeParse(Object.fromEntries(req.nextUrl.searchParams));
@@ -18,15 +18,14 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const ad = selectPrerollAd(parsed.data.videoId);
+    const ad = await resolvePrerollAd(parsed.data.videoId);
     return NextResponse.json(
       { ad },
-      // Cacheable within the hour bucket the rotation uses.
-      { headers: { "Cache-Control": "public, s-maxage=300" } },
+      { headers: { "Cache-Control": ad?.source === "vast" ? "no-store" : "public, s-maxage=300" } },
     );
   } catch (err) {
     console.error("[api/ads/preroll] failed", err);
-    // No ad is never a fatal condition for playback.
+    // No ad is never a fatal condition for playback (PRD-023 Gate 3).
     return NextResponse.json({ ad: null });
   }
 }

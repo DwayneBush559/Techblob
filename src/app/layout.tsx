@@ -68,6 +68,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <nav className="mb-4 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-neutral-400">
               <Link href="/" className="hover:text-white">Home</Link>
               <Link href="/trending" className="hover:text-white">Trending</Link>
+              <Link href="/premieres" className="hover:text-white">Premieres</Link>
               <Link href="/channels" className="hover:text-white">Channels</Link>
               <Link href="/search" className="hover:text-white">Search</Link>
               <Link href="/upload" className="hover:text-white">Submit a Video</Link>

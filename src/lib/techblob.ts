@@ -34,11 +34,13 @@ export const HOUSE_ADS: HouseAd[] = [
 
 export const HOUSE_AD_LABEL = "From Kavaro LLC, the company behind TechBlob";
 
-/** A stable card per slot and page that still rotates across the ten apps: same key, same card. */
+/** A stable card per slot and page that rotates across active Kavaro apps (skipping apps on name-conflict hold). */
 export function pickHouseAd(key: string): HouseAd {
+  const active = HOUSE_ADS.filter((a) => a.app !== "Handled");
+  const pool = active.length > 0 ? active : HOUSE_ADS;
   let h = 2166136261;
   for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
-  return HOUSE_ADS[(h >>> 0) % HOUSE_ADS.length] ?? HOUSE_ADS[0]!;
+  return pool[(h >>> 0) % pool.length] ?? pool[0]!;
 }
 
 export interface PremiereSlot {

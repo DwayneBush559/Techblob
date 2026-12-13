@@ -26,6 +26,24 @@ interface PrerollAd {
   clickThroughUrl: string;
   skippableAfterSec: number;
   durationSec: number;
+  impressionUrls?: string[];
+  errorUrls?: string[];
+}
+
+/** Fire-and-forget VAST tracking pixels; ignores response bodies and errors. */
+function fireAdBeacons(urls: string[] | undefined): void {
+  if (!urls || urls.length === 0) return;
+  for (const raw of urls.slice(0, 5)) {
+    if (!raw.startsWith("https://")) continue;
+    try {
+      if (typeof navigator !== "undefined" && "sendBeacon" in navigator) {
+        if (navigator.sendBeacon(raw)) continue;
+      }
+      void fetch(raw, { method: "GET", mode: "no-cors", keepalive: true }).catch(() => {});
+    } catch {
+      // Ad beacons must never interfere with playback.
+    }
+  }
 }
 
 interface VideoPlayerProps {
@@ -108,6 +126,7 @@ export default function VideoPlayer({
 
   // Analytics fire-once guards
   const firedRef = useRef<Set<ViewEvent>>(new Set());
+  const firedAdImpressionIdRef = useRef<string | null>(null);
   const furthestPctRef = useRef(0);
   const hideControlsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -230,18 +249,23 @@ export default function VideoPlayer({
 
   const onPlay = useCallback(() => {
     setIsPlaying(true);
+    if (phase === "ad" && ad?.impressionUrls?.length && firedAdImpressionIdRef.current !== ad.id) {
+      firedAdImpressionIdRef.current = ad.id;
+      fireAdBeacons(ad.impressionUrls);
+    }
     if (phase === "content") fireOnce("start");
-  }, [phase, fireOnce]);
+  }, [phase, ad, fireOnce]);
 
   const onMediaError = useCallback(() => {
     if (phase === "ad") {
-      // Broken ad creative must never block content.
+      // Broken ad creative must never block content (PRD-023 Gate 3).
+      fireAdBeacons(ad?.errorUrls);
       endAd();
       return;
     }
     setError("Playback failed. Check your connection and try again.");
     setIsPlaying(false);
-  }, [phase, endAd]);
+  }, [phase, ad, endAd]);
 
   // Flush furthest progress when the tab is hidden/closed mid-watch.
   useEffect(() => {
