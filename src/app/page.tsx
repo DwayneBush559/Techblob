@@ -26,6 +26,7 @@ export default async function HomePage({
     getTrendingFeed().catch(() => []),
   ]);
 
+  const referenceNowIso = new Date().toISOString();
   const activeCategoryObj = category
     ? TECH_CATEGORIES.find((c) => c.slug === category) ?? null
     : null;
@@ -156,7 +157,7 @@ export default async function HomePage({
               {activeCategoryObj ? `${activeCategoryObj.name} Videos` : category ? `${category} Videos` : "Latest Videos"}
             </h2>
             <Link href="/channels" className="text-xs font-normal text-neutral-400 hover:text-white">
-              11 auto-ingested channels →
+              23 all-tech channels + HN drops →
             </Link>
           </div>
           <InfiniteFeed
@@ -164,6 +165,8 @@ export default async function HomePage({
             initialCursor={firstPage.nextCursor}
             category={category}
             excludeId={featured?.id}
+            groupByDate={!category}
+            referenceNowIso={referenceNowIso}
           />
         </section>
 
