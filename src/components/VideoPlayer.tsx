@@ -19,6 +19,14 @@ import type { VideoSourceDto, ViewEvent } from "@/lib/types";
 //    selector (resumes position), fullscreen, keyboard shortcuts
 // ---------------------------------------------------------------------------
 
+type VastTrackingEventName =
+  | "start"
+  | "firstQuartile"
+  | "midpoint"
+  | "thirdQuartile"
+  | "complete"
+  | "skip";
+
 interface PrerollAd {
   id: string;
   advertiser: string;
@@ -28,21 +36,50 @@ interface PrerollAd {
   durationSec: number;
   impressionUrls?: string[];
   errorUrls?: string[];
+  trackingEvents?: Partial<Record<VastTrackingEventName, string[]>>;
 }
 
-/** Fire-and-forget VAST tracking pixels; ignores response bodies and errors. */
+/** Fire-and-forget IAB VAST 4.0 HTTP GET tracking pixels; ignores responses and errors. */
 function fireAdBeacons(urls: string[] | undefined): void {
   if (!urls || urls.length === 0) return;
   for (const raw of urls.slice(0, 5)) {
     if (!raw.startsWith("https://")) continue;
     try {
-      if (typeof navigator !== "undefined" && "sendBeacon" in navigator) {
-        if (navigator.sendBeacon(raw)) continue;
-      }
-      void fetch(raw, { method: "GET", mode: "no-cors", keepalive: true }).catch(() => {});
+      void fetch(raw, { method: "GET", mode: "no-cors", keepalive: true }).catch(() => {
+        try {
+          if (typeof Image !== "undefined") {
+            const img = new Image();
+            img.referrerPolicy = "no-referrer";
+            img.src = raw;
+          }
+        } catch {
+          // Ignore pixel fallback failures.
+        }
+      });
     } catch {
       // Ad beacons must never interfere with playback.
     }
+  }
+}
+
+/** Fire-and-forget first-party ad revenue telemetry (never blocks playback). */
+function sendAdMetric(
+  event: "impression" | "quartile_25" | "quartile_50" | "quartile_75" | "complete" | "skip" | "click" | "error",
+  slot = "preroll",
+): void {
+  const payload = JSON.stringify({ event, slot });
+  try {
+    if (typeof navigator !== "undefined" && "sendBeacon" in navigator) {
+      if (navigator.sendBeacon("/api/ads/event", new Blob([payload], { type: "text/plain" }))) return;
+    }
+    void fetch("/api/ads/event", {
+      method: "POST",
+      body: payload,
+      headers: { "Content-Type": "application/json" },
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // Telemetry must never block video playback.
   }
 }
 
@@ -126,7 +163,7 @@ export default function VideoPlayer({
 
   // Analytics fire-once guards
   const firedRef = useRef<Set<ViewEvent>>(new Set());
-  const firedAdImpressionIdRef = useRef<string | null>(null);
+  const firedAdEventsRef = useRef<Set<string>>(new Set());
   const furthestPctRef = useRef(0);
   const hideControlsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -197,14 +234,31 @@ export default function VideoPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, ad, activeSource]);
 
+  const fireAdEventOnce = useCallback(
+    (adObj: PrerollAd, event: VastTrackingEventName, metric?: "impression" | "quartile_25" | "quartile_50" | "quartile_75" | "complete" | "skip") => {
+      const key = `${adObj.id}:${event}`;
+      if (firedAdEventsRef.current.has(key)) return;
+      firedAdEventsRef.current.add(key);
+      if (event === "start") {
+        fireAdBeacons(adObj.impressionUrls);
+      }
+      fireAdBeacons(adObj.trackingEvents?.[event]);
+      if (metric) sendAdMetric(metric, "preroll");
+    },
+    [],
+  );
+
   const endAd = useCallback(() => {
     setAd(null);
     setPhase("content");
   }, []);
 
   const skipAd = useCallback(() => {
-    if (adSkippableIn <= 0) endAd();
-  }, [adSkippableIn, endAd]);
+    if (adSkippableIn <= 0) {
+      if (ad) fireAdEventOnce(ad, "skip", "skip");
+      endAd();
+    }
+  }, [ad, adSkippableIn, endAd, fireAdEventOnce]);
 
   // -------------------------------------------------------------------------
   // <video> event wiring
@@ -213,10 +267,17 @@ export default function VideoPlayer({
     const el = videoRef.current;
     if (!el) return;
 
-    if (phase === "ad") {
-      const remaining = Math.max(0, Math.ceil((ad?.durationSec ?? el.duration) - el.currentTime));
+    if (phase === "ad" && ad) {
+      const totalDur = ad.durationSec || el.duration || 15;
+      const remaining = Math.max(0, Math.ceil(totalDur - el.currentTime));
       setAdSecondsLeft(remaining);
-      setAdSkippableIn(Math.max(0, Math.ceil((ad?.skippableAfterSec ?? 0) - el.currentTime)));
+      setAdSkippableIn(Math.max(0, Math.ceil((ad.skippableAfterSec ?? 0) - el.currentTime)));
+      if (totalDur > 0) {
+        const pct = (el.currentTime / totalDur) * 100;
+        if (pct >= 25) fireAdEventOnce(ad, "firstQuartile", "quartile_25");
+        if (pct >= 50) fireAdEventOnce(ad, "midpoint", "quartile_50");
+        if (pct >= 75) fireAdEventOnce(ad, "thirdQuartile", "quartile_75");
+      }
       return;
     }
 
@@ -235,31 +296,32 @@ export default function VideoPlayer({
         }
       }
     }
-  }, [phase, ad, fireOnce]);
+  }, [phase, ad, fireOnce, fireAdEventOnce]);
 
   const onEnded = useCallback(() => {
     if (phase === "ad") {
+      if (ad) fireAdEventOnce(ad, "complete", "complete");
       endAd();
       return;
     }
     furthestPctRef.current = 100;
     fireOnce("milestone_100");
     setIsPlaying(false);
-  }, [phase, endAd, fireOnce]);
+  }, [phase, ad, endAd, fireOnce, fireAdEventOnce]);
 
   const onPlay = useCallback(() => {
     setIsPlaying(true);
-    if (phase === "ad" && ad?.impressionUrls?.length && firedAdImpressionIdRef.current !== ad.id) {
-      firedAdImpressionIdRef.current = ad.id;
-      fireAdBeacons(ad.impressionUrls);
+    if (phase === "ad" && ad) {
+      fireAdEventOnce(ad, "start", "impression");
     }
     if (phase === "content") fireOnce("start");
-  }, [phase, ad, fireOnce]);
+  }, [phase, ad, fireOnce, fireAdEventOnce]);
 
   const onMediaError = useCallback(() => {
     if (phase === "ad") {
       // Broken ad creative must never block content (PRD-023 Gate 3).
       fireAdBeacons(ad?.errorUrls);
+      sendAdMetric("error", "preroll");
       endAd();
       return;
     }
@@ -460,6 +522,7 @@ export default function VideoPlayer({
             href={ad.clickThroughUrl}
             target="_blank"
             rel="noopener noreferrer sponsored"
+            onClick={() => sendAdMetric("click", "preroll")}
             className="absolute inset-0"
             aria-label={`Advertisement by ${ad.advertiser} — opens in a new tab`}
           />

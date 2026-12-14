@@ -3,6 +3,7 @@ import Image from "next/image";
 import { getFeedPage, EMPTY_FEED } from "@/lib/feed";
 import { getTrendingFeed } from "@/lib/trending";
 import { TECH_CATEGORIES } from "@/lib/techblob";
+import { resolveDisplaySlotConfig } from "@/lib/ad-network";
 import InfiniteFeed from "@/components/InfiniteFeed";
 import TrendingSidebar from "@/components/TrendingSidebar";
 import AdBanner from "@/components/AdBanner";
@@ -167,6 +168,7 @@ export default async function HomePage({
             excludeId={featured?.id}
             groupByDate={!category}
             referenceNowIso={referenceNowIso}
+            inFeedAdSlot={resolveDisplaySlotConfig("inFeed")}
           />
         </section>
 

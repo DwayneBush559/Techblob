@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { prisma } from "@/lib/prisma";
 import { getFeedPage } from "@/lib/feed";
 import { getTrendingFeed } from "@/lib/trending";
+import { resolveDisplaySlotConfig } from "@/lib/ad-network";
 import InfiniteFeed from "@/components/InfiniteFeed";
 import TrendingSidebar from "@/components/TrendingSidebar";
 import AdBanner from "@/components/AdBanner";
@@ -54,6 +55,7 @@ export default async function CategoryPage({ params }: { params: { slug: string 
               initialItems={firstPage.items}
               initialCursor={firstPage.nextCursor}
               category={category.slug}
+              inFeedAdSlot={resolveDisplaySlotConfig("inFeed")}
             />
           )}
         </section>

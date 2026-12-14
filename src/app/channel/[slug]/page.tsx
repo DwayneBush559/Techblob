@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { CHANNELS } from "@/lib/youtube";
 import { getFeedPage } from "@/lib/feed";
+import { resolveDisplaySlotConfig } from "@/lib/ad-network";
 import InfiniteFeed from "@/components/InfiniteFeed";
 import AdBanner from "@/components/AdBanner";
 
@@ -66,6 +67,7 @@ export default async function ChannelPage({ params }: { params: { slug: string }
           initialItems={firstPage.items}
           initialCursor={firstPage.nextCursor}
           author={channel.name}
+          inFeedAdSlot={resolveDisplaySlotConfig("inFeed")}
         />
       )}
 

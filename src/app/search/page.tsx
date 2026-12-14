@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getFeedPage, EMPTY_FEED } from "@/lib/feed";
+import { resolveDisplaySlotConfig } from "@/lib/ad-network";
 import InfiniteFeed from "@/components/InfiniteFeed";
 
 export const metadata: Metadata = {
@@ -53,6 +54,7 @@ export default async function SearchPage({
             initialItems={results.items}
             initialCursor={results.nextCursor}
             q={q}
+            inFeedAdSlot={resolveDisplaySlotConfig("inFeed")}
           />
         </>
       )}

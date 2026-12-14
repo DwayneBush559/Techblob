@@ -4,9 +4,16 @@ import {
   DEFAULT_VAST_ALLOWED_HOSTS,
   isAllowedAdTagUrl,
   isSafeAdUrl,
+  parseBookedCampaignsJson,
   parseVastXml,
   resolvePrerollAd,
 } from "../src/lib/ads.ts";
+import {
+  buildAdsTxtContent,
+  getAdRevenueStackStatus,
+  parseAdSenseClient,
+  resolveDisplaySlotConfig,
+} from "../src/lib/ad-network.ts";
 import { PreviewRedis } from "../src/lib/preview-redis.ts";
 import { TECH_CATEGORIES } from "../src/lib/techblob.ts";
 import { TechblobVideoEngine } from "../src/lib/video-engine.ts";
@@ -305,4 +312,92 @@ test("Daily drop wall groups videos into Today's Drops, Yesterday's Drops, and d
   assert.equal(groups[0]?.items.length, 2);
   assert.equal(groups[1]?.label, "Yesterday's Drops");
   assert.equal(groups[2]?.dayKey, "2026-12-10");
+});
+
+test("Ad-revenue stack: IAB ads.txt builder, AdSense slot gating, direct-sold JSON, and VAST 4.0 quartile tracking", async () => {
+  // 1. ads.txt auto-emits Google DIRECT record + custom GAM/SpringServe lines, rejects injection
+  assert.equal(parseAdSenseClient("ca-pub-1234567890123456"), "ca-pub-1234567890123456");
+  assert.equal(parseAdSenseClient("javascript:alert(1)"), null);
+  const adsTxt = buildAdsTxtContent({
+    NEXT_PUBLIC_ADSENSE_CLIENT: "ca-pub-1234567890123456",
+    ADS_TXT_LINES: "springserve.com, 98765, DIRECT; <script>evil</script>; magnite.com, 54321, RESELLER, 1234abcd",
+  });
+  assert.match(adsTxt, /google\.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0/);
+  assert.match(adsTxt, /springserve\.com, 98765, DIRECT/);
+  assert.match(adsTxt, /magnite\.com, 54321, RESELLER, 1234abcd/);
+  assert.ok(!adsTxt.includes("<script>"));
+
+  // 2. Display slots activate AdSense only when valid & not in preview mode; else house fallback
+  assert.deepEqual(
+    resolveDisplaySlotConfig("leaderboard", {
+      NEXT_PUBLIC_ADSENSE_CLIENT: "ca-pub-1234567890123456",
+      NEXT_PUBLIC_AD_SLOT_LEADERBOARD: "1234567890",
+    }),
+    { provider: "adsense", client: "ca-pub-1234567890123456", slotId: "1234567890" },
+  );
+  assert.deepEqual(
+    resolveDisplaySlotConfig("leaderboard", {
+      TECHBLOB_PREVIEW: "1",
+      NEXT_PUBLIC_ADSENSE_CLIENT: "ca-pub-1234567890123456",
+      NEXT_PUBLIC_AD_SLOT_LEADERBOARD: "1234567890",
+    }),
+    { provider: "house" },
+  );
+  const stackStatus = getAdRevenueStackStatus({
+    NEXT_PUBLIC_ADSENSE_CLIENT: "ca-pub-1234567890123456",
+    NEXT_PUBLIC_AD_SLOT_LEADERBOARD: "1234567890",
+    VAST_TAG_URL: "https://pubads.g.doubleclick.net/gampad/ads",
+  });
+  assert.equal(stackStatus.adsenseConfigured, true);
+  assert.equal(stackStatus.vastPrerollConfigured, true);
+  assert.equal(stackStatus.adsTxtRecordsCount, 1);
+
+  // 3. Direct-sold PREROLL_CAMPAIGNS_JSON parser rejects http/metadata URLs and accepts valid HTTPS
+  const booked = parseBookedCampaignsJson(
+    JSON.stringify([
+      { id: "bad", advertiser: "Bad", mediaUrl: "http://127.0.0.1/x.mp4", clickThroughUrl: "https://example.com", durationSec: 10 },
+      { id: "gpu-q4", advertiser: "CloudGPU", mediaUrl: "https://cdn.example.com/spot.mp4", clickThroughUrl: "https://cloudgpu.example.com", durationSec: 15, skippableAfterSec: 5 },
+    ]),
+  );
+  assert.equal(booked.length, 1);
+  assert.equal(booked[0]?.advertiser, "CloudGPU");
+
+  // 4. VAST 4.0 quartile & skip tracking events parsed cleanly
+  const vastWithQuartiles = `<VAST version="4.0"><Ad id="q1"><InLine>
+    <AdTitle>DevInfra</AdTitle>
+    <Creatives><Creative><Linear skipoffset="00:00:05">
+      <Duration>00:00:15</Duration>
+      <TrackingEvents>
+        <Tracking event="start"><![CDATA[https://vid.springserve.com/t/start]]></Tracking>
+        <Tracking event="firstQuartile"><![CDATA[https://vid.springserve.com/t/q1]]></Tracking>
+        <Tracking event="midpoint"><![CDATA[https://vid.springserve.com/t/q2]]></Tracking>
+        <Tracking event="thirdQuartile"><![CDATA[https://vid.springserve.com/t/q3]]></Tracking>
+        <Tracking event="complete"><![CDATA[https://vid.springserve.com/t/done]]></Tracking>
+        <Tracking event="skip"><![CDATA[https://vid.springserve.com/t/skip]]></Tracking>
+        <Tracking event="complete"><![CDATA[http://169.254.169.254/ssrf]]></Tracking>
+      </TrackingEvents>
+      <MediaFiles><MediaFile type="video/mp4"><![CDATA[https://cdn.example.com/ad.mp4]]></MediaFile></MediaFiles>
+    </Linear></Creative></Creatives>
+  </InLine></Ad></VAST>`;
+  const parsed = parseVastXml(vastWithQuartiles);
+  assert.equal(parsed.kind, "inline");
+  if (parsed.kind === "inline") {
+    assert.deepEqual(parsed.ad.trackingEvents?.start, ["https://vid.springserve.com/t/start"]);
+    assert.deepEqual(parsed.ad.trackingEvents?.firstQuartile, ["https://vid.springserve.com/t/q1"]);
+    assert.deepEqual(parsed.ad.trackingEvents?.midpoint, ["https://vid.springserve.com/t/q2"]);
+    assert.deepEqual(parsed.ad.trackingEvents?.thirdQuartile, ["https://vid.springserve.com/t/q3"]);
+    assert.deepEqual(parsed.ad.trackingEvents?.complete, ["https://vid.springserve.com/t/done"]);
+    assert.deepEqual(parsed.ad.trackingEvents?.skip, ["https://vid.springserve.com/t/skip"]);
+  }
+
+  // 5. IPv6 SSRF guard blocks hex-normalized IPv4-mapped metadata/loopback & [::],
+  //    while allowing legitimate fc*/fd* domain names (regression test for DEFECT-03)
+  assert.equal(isSafeAdUrl("https://[::ffff:169.254.169.254]/latest/meta-data/"), null);
+  assert.equal(isSafeAdUrl("https://[::ffff:127.0.0.1]/secret"), null);
+  assert.equal(isSafeAdUrl("https://[::]/"), null);
+  assert.equal(isSafeAdUrl("https://[::1]/"), null);
+  assert.equal(isSafeAdUrl("https://[fc00::1]/ad.mp4"), null);
+  assert.equal(isSafeAdUrl("https://[fe80::1]/ad.mp4"), null);
+  assert.equal(isSafeAdUrl("https://fcdn.example.com/ad.mp4"), "https://fcdn.example.com/ad.mp4");
+  assert.equal(isSafeAdUrl("https://fd.example.com/spot.mp4"), "https://fd.example.com/spot.mp4");
 });

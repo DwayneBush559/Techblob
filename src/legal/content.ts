@@ -2,7 +2,7 @@
 // writes the same text to legal/*.html for www.kavarollc.com/legal/techblob/ (published only after the founder's OK).
 // Plain TypeScript with no imports, so Node reads it directly for the HTML build and the tests.
 
-export const LEGAL_UPDATED = "November 19, 2026";
+export const LEGAL_UPDATED = "December 13, 2026";
 export const CONTACT = "info@kavarollc.com";
 
 export type Block = string | { list: string[] };
@@ -36,8 +36,8 @@ export const PAGES: LegalPage[] = [
         title: "Who else handles it",
         body: [
           "The database host stores accounts and comments. Videos submitted as YouTube links play through YouTube's own embedded player, which follows YouTube's privacy policy. Uploaded video files are stored with a cloud storage and delivery provider.",
-          "Ad slots currently show cards for Kavaro's own apps. They don't track you.",
-          "We don't sell your personal information and don't share it for advertising.",
+          "When no third-party campaign is active, ad slots show labeled cards for Kavaro's own apps and don't track you. When third-party programmatic display or VAST video ad networks (such as Google AdSense or Google Ad Manager) are active, those ad partners may use cookies or standard ad-measurement signals under their own privacy policies; you can manage personalized ad preferences through Google Ads Settings or your browser controls.",
+          "Kavaro LLC doesn't sell your account information. Aggregate, non-identifying ad-impression counts are logged to measure fill rate and campaign delivery.",
         ],
       },
       {
@@ -73,7 +73,7 @@ export const PAGES: LegalPage[] = [
   {
     slug: "dmca",
     title: "Copyright and DMCA",
-    intro: `If you believe something on TechBlob infringes your copyright, send a notice to Kavaro LLC at ${CONTACT} with the subject "DMCA notice".`,
+    intro: `Kavaro LLC maintains a registered DMCA Designated Agent with the U.S. Copyright Office (DMCA-1087058). If you believe something on TechBlob infringes your copyright, send a notice to Kavaro LLC at ${CONTACT} with the subject "DMCA notice".`,
     sections: [
       {
         title: "What a notice must include",

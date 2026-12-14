@@ -2,14 +2,27 @@
  * Pre-roll ad decision engine (PRD-023 §4.1 & Release Gate 3).
  *
  * Invariants:
- *  1. No made-up advertisers: when no campaign is booked and no VAST_TAG_URL is
- *     configured, returns `null` so playback starts immediately.
+ *  1. No made-up advertisers: when no campaign is booked (via explicit argument or
+ *     PREROLL_CAMPAIGNS_JSON env) and no VAST_TAG_URL is configured, returns `null`
+ *     so playback starts immediately.
  *  2. VAST 4.0 / VMAP XML parsing rejects DTD/ENTITY (XXE), enforces HTTPS-only
  *     allowlisted ad servers (SSRF guard), blocks private/metadata IP ranges,
- *     caps wrapper chains at depth 3, and enforces a strict 2.5s total deadline.
+ *     caps wrapper chains at initial tag + 3 wrapper hops, extracts full IAB
+ *     quartile tracking beacons (start/firstQuartile/midpoint/thirdQuartile/
+ *     complete/skip), and enforces a strict 2.5s total deadline.
  *  3. Graceful degradation: any timeout, malformed XML, or empty fill resolves
  *     to `null` without throwing so broken ads never block content playback.
  */
+
+export type VastTrackingEventName =
+  | "start"
+  | "firstQuartile"
+  | "midpoint"
+  | "thirdQuartile"
+  | "complete"
+  | "skip";
+
+export type VastTrackingEvents = Partial<Record<VastTrackingEventName, string[]>>;
 
 export interface PrerollAd {
   id: string;
@@ -25,6 +38,8 @@ export interface PrerollAd {
   impressionUrls?: string[];
   /** Optional sanitized VAST error beacon URLs (capped at 3) */
   errorUrls?: string[];
+  /** Optional sanitized IAB VAST quartile/skip tracking beacons (capped at 3 per event) */
+  trackingEvents?: VastTrackingEvents;
   source?: "booked" | "vast";
 }
 
@@ -33,6 +48,15 @@ export const DEFAULT_VAST_ALLOWED_HOSTS: readonly string[] = [
   "securepubads.g.doubleclick.net",
   "vid.springserve.com",
   "search.spotxchange.com",
+];
+
+const TRACKING_EVENT_NAMES: readonly VastTrackingEventName[] = [
+  "start",
+  "firstQuartile",
+  "midpoint",
+  "thirdQuartile",
+  "complete",
+  "skip",
 ];
 
 const MAX_WRAPPER_DEPTH = 3;
@@ -44,8 +68,8 @@ const BOOKED: PrerollAd[] = [];
 function isPrivateOrMetadataHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (
+    !host ||
     host === "localhost" ||
-    host === "::1" ||
     host.endsWith(".localhost") ||
     host.endsWith(".local") ||
     host.endsWith(".internal")
@@ -53,17 +77,22 @@ function isPrivateOrMetadataHost(hostname: string): boolean {
     return true;
   }
 
-  // IPv6 ULA / link-local / IPv4-mapped loopback
-  if (
-    host.startsWith("fc") ||
-    host.startsWith("fd") ||
-    host.startsWith("fe80:") ||
-    host.startsWith("::ffff:127.") ||
-    host.startsWith("::ffff:10.") ||
-    host.startsWith("::ffff:169.254.") ||
-    host.startsWith("::ffff:192.168.")
-  ) {
-    return true;
+  // Gate IPv6 checks strictly on ':' so valid fc*/fd* hostnames (e.g. fcdn.example.com)
+  // are never falsely blocked, while unspecified (::), loopback (::1), IPv4-mapped
+  // (::ffff:*), ULA (fc00::/7), and link-local (fe80::/10) IPv6 literals are rejected.
+  if (host.includes(":")) {
+    if (
+      host === "::" ||
+      host === "::1" ||
+      host.startsWith("0:") ||
+      host.startsWith("::ffff:") ||
+      host.includes(":ffff:") ||
+      /^f[cd][0-9a-f]{2}:/.test(host) ||
+      /^fe[89ab][0-9a-f]:/.test(host)
+    ) {
+      return true;
+    }
+    return false;
   }
 
   const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
@@ -105,6 +134,53 @@ export function isAllowedAdTagUrl(
   return normalizedAllowlist.includes(host) ? safe : null;
 }
 
+/**
+ * Parses and strictly validates direct-sold pre-roll campaigns from
+ * `PREROLL_CAMPAIGNS_JSON` so direct IO sponsors can be activated via env config
+ * without modifying source code. Invalid or unsafe entries are silently skipped.
+ */
+export function parseBookedCampaignsJson(raw: string | undefined | null): PrerollAd[] {
+  if (!raw || !raw.trim()) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+
+  const valid: PrerollAd[] = [];
+  for (const item of parsed.slice(0, 20)) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === "string" ? rec.id.trim().slice(0, 64) : "";
+    const advertiser = typeof rec.advertiser === "string" ? rec.advertiser.trim().slice(0, 80) : "";
+    const mediaUrl = typeof rec.mediaUrl === "string" ? isSafeAdUrl(rec.mediaUrl) : null;
+    const clickThroughUrl =
+      typeof rec.clickThroughUrl === "string" ? isSafeAdUrl(rec.clickThroughUrl) : null;
+    const durationSec =
+      typeof rec.durationSec === "number" && Number.isFinite(rec.durationSec)
+        ? Math.min(Math.max(Math.round(rec.durationSec), 3), 60)
+        : 15;
+    const skippableAfterSec =
+      typeof rec.skippableAfterSec === "number" && Number.isFinite(rec.skippableAfterSec)
+        ? Math.min(Math.max(Math.round(rec.skippableAfterSec), 0), durationSec)
+        : Math.min(5, durationSec);
+
+    if (!id || !advertiser || !mediaUrl || !clickThroughUrl) continue;
+    valid.push({
+      id,
+      advertiser,
+      mediaUrl,
+      clickThroughUrl,
+      skippableAfterSec,
+      durationSec,
+      source: "booked",
+    });
+  }
+  return valid;
+}
+
 function unwrapCdata(value: string): string {
   return value
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
@@ -141,11 +217,6 @@ function parseSkipOffset(raw: string | null, durationSec: number): number {
   return Math.min(parseHmsDuration(trimmed), durationSec);
 }
 
-export type VastParseOutcome =
-  | { kind: "inline"; ad: PrerollAd }
-  | { kind: "wrapper"; nextTagUrl: string; impressionUrls: string[]; errorUrls: string[] }
-  | { kind: "empty" };
-
 function extractAllTagValues(xml: string, tagName: string, limit: number): string[] {
   const re = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)<\\/${tagName}>`, "gi");
   const out: string[] = [];
@@ -156,6 +227,47 @@ function extractAllTagValues(xml: string, tagName: string, limit: number): strin
   }
   return out;
 }
+
+function extractTrackingEvents(xml: string): VastTrackingEvents {
+  const events: VastTrackingEvents = {};
+  const allowed = new Set<string>(TRACKING_EVENT_NAMES);
+  const re = /<Tracking\b([^>]*)>([\s\S]*?)<\/Tracking>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(xml)) !== null) {
+    const attrs = match[1] ?? "";
+    const evName = attrs.match(/\bevent\s*=\s*["']([^"']+)["']/i)?.[1]?.trim() ?? "";
+    if (!allowed.has(evName)) continue;
+    const safe = isSafeAdUrl(unwrapCdata(match[2] ?? ""));
+    if (!safe) continue;
+    const key = evName as VastTrackingEventName;
+    const list = events[key] ?? [];
+    if (list.length < 3) {
+      list.push(safe);
+      events[key] = list;
+    }
+  }
+  return events;
+}
+
+function mergeTrackingEvents(a: VastTrackingEvents, b: VastTrackingEvents): VastTrackingEvents {
+  const merged: VastTrackingEvents = {};
+  for (const name of TRACKING_EVENT_NAMES) {
+    const combined = [...(a[name] ?? []), ...(b[name] ?? [])].slice(0, 3);
+    if (combined.length > 0) merged[name] = combined;
+  }
+  return merged;
+}
+
+export type VastParseOutcome =
+  | { kind: "inline"; ad: PrerollAd }
+  | {
+      kind: "wrapper";
+      nextTagUrl: string;
+      impressionUrls: string[];
+      errorUrls: string[];
+      trackingEvents: VastTrackingEvents;
+    }
+  | { kind: "empty" };
 
 /**
  * Extracts a pre-roll VAST tag URL from a VMAP document (`timeOffset="start"`).
@@ -186,27 +298,25 @@ export function parseVastXml(xml: string, fallbackId = "vast-preroll"): VastPars
   if (!xml || xml.length > MAX_XML_BYTES) return { kind: "empty" };
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) return { kind: "empty" };
 
-  // VMAP wrapper document -> extract pre-roll AdTagURI as a wrapper hop.
   if (/<(?:vmap:)?VMAP\b/i.test(xml)) {
     const vmapTag = parseVmapPrerollTag(xml);
     return vmapTag
-      ? { kind: "wrapper", nextTagUrl: vmapTag, impressionUrls: [], errorUrls: [] }
+      ? { kind: "wrapper", nextTagUrl: vmapTag, impressionUrls: [], errorUrls: [], trackingEvents: {} }
       : { kind: "empty" };
   }
 
   const impressionUrls = extractAllTagValues(xml, "Impression", 5);
   const errorUrls = extractAllTagValues(xml, "Error", 3);
+  const trackingEvents = extractTrackingEvents(xml);
 
-  // Wrapper hop
   const wrapperTag = xml.match(/<Wrapper\b[^>]*>[\s\S]*?<VASTAdTagURI\b[^>]*>([\s\S]*?)<\/VASTAdTagURI>/i);
   if (wrapperTag?.[1]) {
     const nextTagUrl = isSafeAdUrl(unwrapCdata(wrapperTag[1]));
     return nextTagUrl
-      ? { kind: "wrapper", nextTagUrl, impressionUrls, errorUrls }
+      ? { kind: "wrapper", nextTagUrl, impressionUrls, errorUrls, trackingEvents }
       : { kind: "empty" };
   }
 
-  // Inline creative
   if (!/<InLine\b/i.test(xml)) return { kind: "empty" };
 
   const adIdMatch = xml.match(/<Ad\b[^>]*\bid\s*=\s*["']([^"']+)["']/i);
@@ -227,7 +337,7 @@ export function parseVastXml(xml: string, fallbackId = "vast-preroll"): VastPars
     const candidate = isSafeAdUrl(unwrapCdata(mediaMatch[2] ?? ""));
     if (candidate) {
       chosenMedia = candidate;
-      if (mime === "video/mp4") break; // prefer MP4 for universal Safari/Chrome playback
+      if (mime === "video/mp4") break;
     }
   }
 
@@ -254,6 +364,7 @@ export function parseVastXml(xml: string, fallbackId = "vast-preroll"): VastPars
       durationSec,
       impressionUrls,
       errorUrls,
+      trackingEvents,
       source: "vast",
     },
   };
@@ -285,15 +396,18 @@ function configuredAllowedHosts(): string[] {
 }
 
 /**
- * Resolves a pre-roll ad from booked campaigns or a configured VAST 4.0 / VMAP tag.
- * Enforces allowlisted HTTPS hosts, max 3 wrapper hops, 512KB cap, and a 2.5s
- * total deadline. Never throws — returns null on timeout, error, or empty fill.
+ * Resolves a pre-roll ad from booked campaigns (explicit or PREROLL_CAMPAIGNS_JSON)
+ * or a configured VAST 4.0 / VMAP tag. Enforces allowlisted HTTPS hosts, initial tag
+ * + max 3 wrapper hops, 512KB cap, and a 2.5s total deadline. Never throws.
  */
 export async function resolvePrerollAd(
   videoId: string,
   opts: ResolvePrerollOptions = {},
 ): Promise<PrerollAd | null> {
-  const direct = selectPrerollAd(videoId, opts.booked ?? BOOKED);
+  const bookedPool =
+    opts.booked ??
+    (BOOKED.length > 0 ? BOOKED : parseBookedCampaignsJson(process.env.PREROLL_CAMPAIGNS_JSON));
+  const direct = selectPrerollAd(videoId, bookedPool);
   if (direct) return direct;
 
   const rawTag = opts.vastTagUrl !== undefined ? opts.vastTagUrl : process.env.VAST_TAG_URL;
@@ -306,6 +420,7 @@ export async function resolvePrerollAd(
   let currentUrl = isAllowedAdTagUrl(rawTag, allowedHosts);
   const collectedImpressions: string[] = [];
   const collectedErrors: string[] = [];
+  let collectedTracking: VastTrackingEvents = {};
 
   for (let depth = 0; depth <= MAX_WRAPPER_DEPTH && currentUrl; depth++) {
     const remainingMs = deadline - Date.now();
@@ -331,6 +446,7 @@ export async function resolvePrerollAd(
     if (parsed.kind === "wrapper") {
       collectedImpressions.push(...parsed.impressionUrls);
       collectedErrors.push(...parsed.errorUrls);
+      collectedTracking = mergeTrackingEvents(collectedTracking, parsed.trackingEvents);
       currentUrl = isAllowedAdTagUrl(parsed.nextTagUrl, allowedHosts);
       continue;
     }
@@ -339,6 +455,7 @@ export async function resolvePrerollAd(
       ...parsed.ad,
       impressionUrls: [...collectedImpressions, ...(parsed.ad.impressionUrls ?? [])].slice(0, 5),
       errorUrls: [...collectedErrors, ...(parsed.ad.errorUrls ?? [])].slice(0, 3),
+      trackingEvents: mergeTrackingEvents(collectedTracking, parsed.ad.trackingEvents ?? {}),
     };
   }
 

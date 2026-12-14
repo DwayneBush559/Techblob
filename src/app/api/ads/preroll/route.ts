@@ -19,13 +19,14 @@ export async function GET(req: NextRequest) {
 
   try {
     const ad = await resolvePrerollAd(parsed.data.videoId);
+    const dynamicProgrammatic = ad?.source === "vast" || Boolean(process.env.VAST_TAG_URL?.trim());
     return NextResponse.json(
       { ad },
-      { headers: { "Cache-Control": ad?.source === "vast" ? "no-store" : "public, s-maxage=300" } },
+      { headers: { "Cache-Control": dynamicProgrammatic ? "no-store" : "public, s-maxage=300" } },
     );
   } catch (err) {
     console.error("[api/ads/preroll] failed", err);
     // No ad is never a fatal condition for playback (PRD-023 Gate 3).
-    return NextResponse.json({ ad: null });
+    return NextResponse.json({ ad: null }, { headers: { "Cache-Control": "no-store" } });
   }
 }
