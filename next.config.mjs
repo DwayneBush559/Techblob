@@ -10,6 +10,10 @@ const nextConfig = {
       { protocol: "https", hostname: "**.amazonaws.com" },
       { protocol: "https", hostname: "picsum.photos" },
       { protocol: "https", hostname: "**.ytimg.com" },
+      { protocol: "https", hostname: "i.vimeocdn.com" },
+      { protocol: "https", hostname: "**.dmcdn.net" },
+      { protocol: "https", hostname: "tilvids.com" },
+      { protocol: "https", hostname: "images-assets.nasa.gov" },
     ],
   },
   async headers() {

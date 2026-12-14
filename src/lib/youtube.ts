@@ -12,6 +12,7 @@ import {
   type TechCategorySlug,
 } from "./youtube-feed";
 import { fetchHackerNewsYouTubeDrops } from "./viral-sources";
+import { fetchAllMultiPlatformDrops, type MultiPlatformDrop } from "./multiplatform-sources";
 
 export {
   buildChannelFeedUrl,
@@ -30,6 +31,7 @@ export interface IngestResult {
   channelsFetched: number;
   channelsFailed: number;
   hnCandidatesFound: number;
+  multiPlatformFound: number;
   created: number;
   updated: number;
   seen: number;
@@ -37,9 +39,10 @@ export interface IngestResult {
 }
 
 /**
- * Pull all 23 all-tech YouTube channel Atom feeds PLUS live Hacker News Top/Show HN
- * YouTube video drops, and upsert them idempotently into TechBlob's four canonical
- * PRD-023 categories. Safe to run on hourly/daily cron schedules.
+ * Pull all 31 all-tech + culture/entertainment YouTube channel Atom feeds,
+ * non-YouTube multi-platform feeds (Vimeo, Dailymotion, PeerTube/TILvids, NASA
+ * direct MP4s), and live Hacker News Top/Show HN drops into TechBlob's four
+ * canonical PRD-023 categories. Safe to run on hourly/daily cron schedules.
  */
 export async function ingestYouTubeVideos(): Promise<IngestResult> {
   const categories = new Map<TechCategorySlug, string>();
@@ -67,6 +70,7 @@ export async function ingestYouTubeVideos(): Promise<IngestResult> {
     channelsFetched: 0,
     channelsFailed: 0,
     hnCandidatesFound: 0,
+    multiPlatformFound: 0,
     created: 0,
     updated: 0,
     seen: 0,
@@ -185,11 +189,90 @@ export async function ingestYouTubeVideos(): Promise<IngestResult> {
     }
   }
 
-  // 2. Live Hacker News Top Stories + Show HN viral video drops within remaining cron budget.
-  const hnBudgetMs = Math.max(runDeadline - Date.now() - 2_000, 0);
+  async function upsertMultiPlatformDrop(drop: MultiPlatformDrop) {
+    result.seen++;
+    const categoryId = categories.get(drop.categorySlug) ?? null;
+    const sourceKey = `${drop.sourceType.toLowerCase()}/${drop.externalId}`;
+
+    try {
+      const existing = await prisma.video.findUnique({
+        where: {
+          sourceType_externalId: { sourceType: drop.sourceType, externalId: drop.externalId },
+        },
+        select: { id: true },
+      });
+
+      if (existing) {
+        await prisma.video.update({
+          where: { id: existing.id },
+          data: {
+            title: drop.title,
+            thumbnailUrl: drop.thumbnailUrl,
+            categoryId,
+          },
+        });
+        result.updated++;
+        result.byCategory[drop.categorySlug]++;
+        return;
+      }
+
+      const slugHash = createHash("sha256").update(sourceKey).digest("hex").slice(0, 8);
+      const created = await prisma.video.create({
+        data: {
+          sourceType: drop.sourceType,
+          externalId: drop.externalId,
+          sourceKey,
+          slug: slugify(drop.title, slugHash),
+          title: drop.title,
+          description: drop.description,
+          thumbnailUrl: drop.thumbnailUrl,
+          durationSec: drop.durationSec,
+          authorName: drop.authorName,
+          status: "APPROVED",
+          publishedAt: drop.publishedAt,
+          viewCount: BigInt(0),
+          uploaderId: system.id,
+          categoryId,
+        },
+      });
+
+      if (drop.sourceType === "UPLOAD" && drop.directMp4Url) {
+        await prisma.videoRendition.create({
+          data: {
+            videoId: created.id,
+            resolution: "P720",
+            url: drop.directMp4Url,
+            mimeType: "video/mp4",
+            bitrateKbps: 2_500,
+            fileSizeB: BigInt(0),
+          },
+        });
+      }
+
+      result.created++;
+      result.byCategory[drop.categorySlug]++;
+    } catch (err) {
+      console.error(`[ingest] multi-platform upsert failed for ${sourceKey}`, err);
+    }
+  }
+
+  // 2. Non-YouTube multi-platform sources (Vimeo, Dailymotion, PeerTube/TILvids, NASA direct MP4s).
+  const mpBudgetMs = Math.max(runDeadline - Date.now() - 4_000, 0);
+  const mpDrops =
+    mpBudgetMs >= 1_500
+      ? await fetchAllMultiPlatformDrops(fetch, Math.min(mpBudgetMs, 7_000)).catch(() => [])
+      : [];
+  result.multiPlatformFound = mpDrops.length;
+  for (const drop of mpDrops) {
+    if (Date.now() >= runDeadline - 2_000) break;
+    await upsertMultiPlatformDrop(drop);
+  }
+
+  // 3. Live Hacker News Top Stories + Show HN viral video drops within remaining cron budget.
+  const hnBudgetMs = Math.max(runDeadline - Date.now() - 1_500, 0);
   const hnDrops =
     hnBudgetMs >= 500
-      ? await fetchHackerNewsYouTubeDrops({ deadlineMs: Math.min(hnBudgetMs, 12_000) }).catch(() => [])
+      ? await fetchHackerNewsYouTubeDrops({ deadlineMs: Math.min(hnBudgetMs, 8_000) }).catch(() => [])
       : [];
   result.hnCandidatesFound = hnDrops.length;
   for (const drop of hnDrops) {

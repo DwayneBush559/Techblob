@@ -1,53 +1,104 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { CHANNELS } from "@/lib/youtube";
+import { MULTIPLATFORM_SOURCES } from "@/lib/multiplatform-sources";
+import { TECH_CATEGORIES } from "@/lib/techblob";
 
 export const metadata: Metadata = {
-  title: "About",
-  description: "What Techblob is and how it works.",
+  title: "What is TechBlob?",
+  description:
+    "TechBlob (Kavaro LLC) is the daily video hub where breaking technology, AI, robotics, startups, and mainstream culture (artists, actors, filmmakers, gaming) collide across 5 platforms.",
 };
 
 export default function AboutPage() {
   return (
-    <main className="mx-auto max-w-2xl px-3 py-8 sm:px-4">
-      <h1 className="text-2xl font-black uppercase tracking-wide">
-        About <span className="text-brand">Techblob</span>
-      </h1>
+    <main className="mx-auto max-w-4xl px-3 py-8 sm:px-4">
+      <section className="rounded-2xl border border-white/10 bg-surface-raised p-6 sm:p-8">
+        <p className="text-[11px] font-medium uppercase tracking-widest text-brand">
+          Kavaro LLC · Daily Tech × Culture Video Hub
+        </p>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+          What is TechBlob?
+        </h1>
+        <p className="mt-3 text-sm font-normal leading-relaxed text-neutral-300">
+          TechBlob is a daily video drop stream built for the collision of{" "}
+          <span className="text-white">technology and mainstream culture</span>. Every day, the
+          biggest drops across AI, robotics, startups, hardware, space, gaming, music artists,
+          actors, and cinema VFX land in one chronological feed—so you never miss the moment tech
+          goes viral.
+        </p>
 
-      <div className="mt-4 space-y-4 text-sm leading-relaxed text-neutral-300">
-        <p>
-          Techblob is one stream for the best technology, AI, and coding videos on the
-          internet. Instead of bouncing between subscriptions, the newest uploads from{" "}
-          {CHANNELS.length} hand-picked creators land here automatically, sorted into{" "}
-          <Link href="/category/ai" className="text-brand underline">AI</Link>,{" "}
-          <Link href="/category/tech" className="text-brand underline">Tech</Link>,{" "}
-          <Link href="/category/coding" className="text-brand underline">Coding</Link>, and{" "}
-          <Link href="/category/gadgets" className="text-brand underline">Gadgets</Link>.
-        </p>
-        <p>
-          Every video plays through the official YouTube embed. That means creators keep
-          their views, ads, and monetization — Techblob is a discovery layer, not a rehost.
-          Each video page links straight back to the original on YouTube.
-        </p>
-        <p>
-          Found something great that isn&apos;t here?{" "}
-          <Link href="/upload" className="text-brand underline">
-            Submit it
-          </Link>{" "}
-          — paste a YouTube link and it joins the stream. The{" "}
-          <Link href="/trending" className="text-brand underline">
-            Trending
-          </Link>{" "}
-          page ranks what Techblob visitors actually watched over the last 48 hours.
-        </p>
-        <p>
-          Browse the full roster on the{" "}
-          <Link href="/channels" className="text-brand underline">
-            Channels
-          </Link>{" "}
-          page.
-        </p>
-      </div>
+        <div className="mt-5 flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/"
+            className="inline-flex items-center rounded-full bg-white px-4 py-2 text-xs font-medium text-black transition hover:bg-neutral-200"
+          >
+            Watch Today&apos;s Drops
+          </Link>
+          <Link
+            href="/channels"
+            className="inline-flex items-center rounded-full border border-white/15 bg-white/[0.05] px-4 py-2 text-xs font-medium text-white transition hover:bg-white/15"
+          >
+            Explore {CHANNELS.length} Channels &amp; 5 Platforms
+          </Link>
+          <Link
+            href="/advertise"
+            className="inline-flex items-center rounded-full border border-white/15 bg-white/[0.05] px-4 py-2 text-xs font-normal text-neutral-200 transition hover:bg-white/15"
+          >
+            Sponsor or Book a Premiere
+          </Link>
+        </div>
+      </section>
+
+      <section className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="rounded-xl border border-white/[0.08] bg-surface-raised p-5">
+          <h2 className="text-sm font-medium text-white">Not Just One Platform</h2>
+          <p className="mt-2 text-xs font-normal leading-relaxed text-neutral-400">
+            TechBlob curates across{" "}
+            <span className="text-neutral-200">
+              Vimeo, Dailymotion, PeerTube, NASA direct MP4s, Hacker News, YouTube, and direct
+              creator uploads
+            </span>{" "}
+            ({MULTIPLATFORM_SOURCES.length} live multi-platform feeds + {CHANNELS.length} curated
+            channels). External clips stream via official click-to-load embeds with full creator
+            attribution.
+          </p>
+        </div>
+        <div className="rounded-xl border border-white/[0.08] bg-surface-raised p-5">
+          <h2 className="text-sm font-medium text-white">Four Canonical Video Pillars</h2>
+          <ul className="mt-2 space-y-1.5 text-xs font-normal text-neutral-400">
+            {TECH_CATEGORIES.map((c) => (
+              <li key={c.slug}>
+                <Link href={`/category/${c.slug}`} className="text-brand underline hover:text-white">
+                  {c.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="rounded-xl border border-white/[0.08] bg-surface-raised p-5">
+          <h2 className="text-sm font-medium text-white">Premieres, Press &amp; Rights</h2>
+          <p className="mt-2 text-xs font-normal leading-relaxed text-neutral-400">
+            Artists, founders, filmmakers, and tech brands can{" "}
+            <Link href="/upload" className="text-brand underline">
+              submit a drop
+            </Link>{" "}
+            or reserve a 24-hour pinned spotlight on{" "}
+            <Link href="/premieres" className="text-brand underline">
+              Premieres
+            </Link>
+            . Operated by Kavaro LLC (DMCA Agent{" "}
+            <Link href="/legal/dmca" className="underline hover:text-white">
+              DMCA-1087058
+            </Link>
+            ). Inquiries:{" "}
+            <a href="mailto:info@kavarollc.com" className="text-white underline">
+              info@kavarollc.com
+            </a>
+            .
+          </p>
+        </div>
+      </section>
     </main>
   );
 }

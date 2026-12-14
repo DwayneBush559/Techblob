@@ -9,6 +9,8 @@ export interface VideoSourceDto {
   bitrateKbps: number;
 }
 
+export type VideoSourceDtoKind = "UPLOAD" | "YOUTUBE" | "VIMEO" | "DAILYMOTION" | "PEERTUBE";
+
 export interface VideoCardDto {
   id: string;
   slug: string;
@@ -19,6 +21,7 @@ export interface VideoCardDto {
   publishedAt: string | null;
   categoryName: string | null;
   uploaderName: string;
+  sourceType?: VideoSourceDtoKind;
 }
 
 export interface FeedPageDto {

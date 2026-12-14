@@ -98,11 +98,17 @@ export default function InfiniteFeed({
     return () => observer.disconnect();
   }, [cursor, loadMore]);
 
+  const parsedRefMs = useMemo(() => {
+    if (!referenceNowIso) return undefined;
+    const ms = Date.parse(referenceNowIso);
+    return Number.isFinite(ms) ? ms : undefined;
+  }, [referenceNowIso]);
+
   const dailyGroups = useMemo(() => {
     if (!groupByDate) return null;
-    const refDate = referenceNowIso ? new Date(referenceNowIso) : new Date();
-    return groupVideosByDropDay(items, Number.isNaN(refDate.getTime()) ? new Date() : refDate);
-  }, [groupByDate, items, referenceNowIso]);
+    const refDate = parsedRefMs !== undefined ? new Date(parsedRefMs) : new Date();
+    return groupVideosByDropDay(items, refDate);
+  }, [groupByDate, items, parsedRefMs]);
 
   let runningIndex = 0;
 
@@ -131,7 +137,7 @@ export default function InfiniteFeed({
                   const showAd = runningIndex % AD_EVERY === 0;
                   return (
                     <Fragment key={video.id}>
-                      <VideoCard video={video} />
+                      <VideoCard video={video} referenceNowMs={parsedRefMs} />
                       {showAd && (
                         <AdBanner
                           slot="inFeed"
@@ -150,7 +156,7 @@ export default function InfiniteFeed({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {items.map((video, i) => (
             <Fragment key={video.id}>
-              <VideoCard video={video} />
+              <VideoCard video={video} referenceNowMs={parsedRefMs} />
               {(i + 1) % AD_EVERY === 0 && (
                 <AdBanner
                   slot="inFeed"

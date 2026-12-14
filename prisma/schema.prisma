@@ -39,8 +39,11 @@ enum Resolution {
 }
 
 enum VideoSource {
-  UPLOAD  // user-submitted file, served by our CDN via VideoRenditions
-  YOUTUBE // ingested from a YouTube channel feed, rendered as an embed
+  UPLOAD      // user-submitted or direct public-domain MP4 (e.g. NASA), served via VideoPlayer + VAST pre-roll
+  YOUTUBE     // ingested from a YouTube channel feed or Hacker News, rendered as a click-to-load embed
+  VIMEO       // ingested from Vimeo Staff Picks / Music Video Land RSS, rendered as a click-to-load embed
+  DAILYMOTION // ingested from Dailymotion Tech & Culture API, rendered as a click-to-load embed
+  PEERTUBE    // ingested from PeerTube (TILvids) creator API, rendered as a click-to-load embed
 }
 
 // ---------------------------------------------------------------------------

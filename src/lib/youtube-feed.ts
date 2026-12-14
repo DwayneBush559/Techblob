@@ -10,6 +10,7 @@ export type TechCategorySlug =
   | "builder-breakdowns";
 
 export type TechAvenue =
+  | "Culture, Artists & Entertainment"
   | "AI & Frontier Labs"
   | "Robotics & Engineering"
   | "Startups & Founders"
@@ -30,9 +31,20 @@ const VALID_CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
 const VALID_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 export const MAX_FEED_BYTES = 2_000_000;
 
-// All 23 channel IDs live-verified against YouTube's public Atom feeds (HTTP 200)
-// spanning AI, robotics, startups, hardware, space, coding, security, and gadgets.
+// All 31 channel IDs live-verified against YouTube's public Atom feeds (HTTP 200)
+// spanning Culture & Entertainment x Tech (artists, actors, filmmaking, gaming),
+// AI, robotics, startups, hardware, space, coding, security, and gadgets.
 export const CHANNELS: ChannelConfig[] = [
+  // Culture, Artists & Entertainment x Tech
+  { channelId: "UCftwRNsjfRo08xYE31tkiyw", name: "WIRED", slug: "wired", categorySlug: "builder-breakdowns", avenue: "Culture, Artists & Entertainment", tagline: "Actors, musicians, viral celebrity Tech Support, and culture-defining tech interviews" },
+  { channelId: "UCsEukrAd64fqA7FjwkmZ_Dw", name: "GQ", slug: "gq", categorySlug: "tool-premieres", avenue: "Culture, Artists & Entertainment", tagline: "Artists, actors, athletes, and iconic everyday tech & luxury gear essentials" },
+  { channelId: "UCIsbLox_y9dCIMLd8tdC6qg", name: "Vanity Fair", slug: "vanity-fair", categorySlug: "builder-breakdowns", avenue: "Culture, Artists & Entertainment", tagline: "Hollywood actors, directors, cinema VFX craft, and entertainment scene breakdowns" },
+  { channelId: "UCE_--R1P5-kfBzHTca0dsnw", name: "Complex", slug: "complex", categorySlug: "tool-premieres", avenue: "Culture, Artists & Entertainment", tagline: "Hip-hop artists, streetwear, sneakers, gaming, and youth digital culture drops" },
+  { channelId: "UC4eYXhJI4-7wSWc8UNRwD4A", name: "NPR Music", slug: "npr-music", categorySlug: "tool-premieres", avenue: "Culture, Artists & Entertainment", tagline: "Tiny Desk sessions, live studio audio craft, and breakout artist performances" },
+  { channelId: "UCMiJRAwDNSNzuYeN2uWa0pA", name: "Mrwhosetheboss", slug: "mrwhosetheboss", categorySlug: "tool-premieres", avenue: "Culture, Artists & Entertainment", tagline: "Viral mainstream tech stunts, futuristic gadgets, and luxury hardware drops" },
+  { channelId: "UCddiUEpeqJcYeBxX1IVBKvQ", name: "The Verge", slug: "the-verge", categorySlug: "tool-premieres", avenue: "Culture, Artists & Entertainment", tagline: "Breaking consumer tech, EVs, streaming culture, and mainstream hardware shifts" },
+  { channelId: "UCKy1dAqELo0zrOtPkf0eTMw", name: "IGN", slug: "ign", categorySlug: "tool-premieres", avenue: "Culture, Artists & Entertainment", tagline: "Gaming premieres, movie trailers, VR headsets, and entertainment tech" },
+
   // AI & Frontier Labs
   { channelId: "UCXZCJLdBC09xxGZ6gcdrc6A", name: "OpenAI", slug: "openai", categorySlug: "tool-premieres", avenue: "AI & Frontier Labs", tagline: "Frontier model drops, agent demos, and live AI announcements" },
   { channelId: "UCHuiy8bXnmK5nisYHUd1J5g", name: "NVIDIA", slug: "nvidia", categorySlug: "tool-premieres", avenue: "AI & Frontier Labs", tagline: "GPU breakthroughs, robotics simulation, and physical AI keynotes" },
@@ -80,11 +92,11 @@ const PILLAR_RULES: ReadonlyArray<{ slug: TechCategorySlug; pattern: RegExp }> =
   },
   {
     slug: "tool-premieres",
-    pattern: /\b(release|launch|premiere|new tool|first look|hands[- ]on|review|unbox|announce|v\d+\.\d+|framework|sdk|ide|cursor|copilot|hardware drop|keynote|starship|blackwell|iphone|macbook|chip)\b/i,
+    pattern: /\b(release|launch|premiere|new tool|first look|hands[- ]on|review|unbox|announce|v\d+\.\d+|framework|sdk|ide|cursor|copilot|hardware drop|keynote|starship|blackwell|iphone|macbook|chip|trailer|tiny desk|music video|album|sneaker|essentials|concert|vr|console|game)\b/i,
   },
   {
     slug: "builder-breakdowns",
-    pattern: /\b(post[- ]mortem|drama|startup|founder|yc|y combinator|fundrais|pitch|valuation|outage|incident|server rack|homelab|cluster|gpu|built|architecture|breakdown|why .+ failed|roast|engineering)\b/i,
+    pattern: /\b(post[- ]mortem|drama|startup|founder|yc|y combinator|fundrais|pitch|valuation|outage|incident|server rack|homelab|cluster|gpu|built|architecture|breakdown|why .+ failed|roast|engineering|scene|director|actor|artist|interview|vfx|behind the scenes|tech support|career)\b/i,
   },
 ];
 
