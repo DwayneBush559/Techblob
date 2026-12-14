@@ -28,8 +28,7 @@ Local preview: `npm run preview:local` (needs node_modules) serves sample data a
 Accounts: viewer@techblob.local / preview-viewer-pass, staff@techblob.local / preview-staff-pass (preview only).
 
 ## Needs the founder
-- DMCA: the designated agent must be registered with the U.S. Copyright Office before relying on the safe harbor
-  (the Office charges a filing fee). The DMCA page lists info@kavarollc.com until then.
-- Sponsored premiere and outside ad pricing: not set; nothing is sold.
-- Hosting, database, S3 bucket, Redis and YouTube API key: none connected. The new migration isn't applied anywhere.
+- DMCA: Kavaro LLC Designated Agent **DMCA-1087058** was registered & verified with the U.S. Copyright Office on Nov 22, 2026 ($6.00 fee paid; Notion row `41fe65f8-0608-8163-abb5-c7ad7880ea1a`). The DMCA page lists `info@kavarollc.com`.
+- Sponsored premiere and outside ad pricing: not set; nothing is sold until `VAST_TAG_URL` or a direct IO is booked.
+- Hosting, database, S3 bucket, and Redis: none connected yet. Once connected, `/api/cron/ingest-youtube` and `/api/cron/ingest-viral` automatically pull all 23 all-tech YouTube RSS channels + Hacker News Top/Show HN video drops.
 - The legal text is pending a lawyer's read.

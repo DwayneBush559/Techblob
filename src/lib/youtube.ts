@@ -11,21 +11,25 @@ import {
   type FeedEntry,
   type TechCategorySlug,
 } from "./youtube-feed";
+import { fetchHackerNewsYouTubeDrops } from "./viral-sources";
 
 export {
   buildChannelFeedUrl,
   CHANNELS,
   classifyTechVideoPillar,
+  extractYouTubeIdFromUrl,
   parseFeed,
   slugify,
   type ChannelConfig,
   type FeedEntry,
+  type TechAvenue,
   type TechCategorySlug,
 } from "./youtube-feed";
 
 export interface IngestResult {
   channelsFetched: number;
   channelsFailed: number;
+  hnCandidatesFound: number;
   created: number;
   updated: number;
   seen: number;
@@ -33,10 +37,9 @@ export interface IngestResult {
 }
 
 /**
- * Pull all configured channel Atom feeds and upsert new videos as APPROVED
- * directly into TechBlob's four canonical PRD-023 categories.
- * Idempotent: (sourceType, externalId) is unique; existing rows refresh
- * metadata and category routing without touching our own view counters.
+ * Pull all 23 all-tech YouTube channel Atom feeds PLUS live Hacker News Top/Show HN
+ * YouTube video drops, and upsert them idempotently into TechBlob's four canonical
+ * PRD-023 categories. Safe to run on hourly/daily cron schedules.
  */
 export async function ingestYouTubeVideos(): Promise<IngestResult> {
   const categories = new Map<TechCategorySlug, string>();
@@ -63,6 +66,7 @@ export async function ingestYouTubeVideos(): Promise<IngestResult> {
   const result: IngestResult = {
     channelsFetched: 0,
     channelsFailed: 0,
+    hnCandidatesFound: 0,
     created: 0,
     updated: 0,
     seen: 0,
@@ -74,76 +78,131 @@ export async function ingestYouTubeVideos(): Promise<IngestResult> {
     },
   };
 
-  for (const channel of CHANNELS) {
-    let entries: FeedEntry[];
+  async function upsertYouTubeDrop(drop: {
+    videoId: string;
+    title: string;
+    description: string | null;
+    thumbnailUrl: string;
+    authorName: string;
+    publishedAt: Date;
+    categorySlug: TechCategorySlug;
+  }) {
+    result.seen++;
+    const categoryId = categories.get(drop.categorySlug) ?? null;
+
     try {
-      const feedUrl = buildChannelFeedUrl(channel.channelId);
-      const res = await fetch(feedUrl, {
-        signal: AbortSignal.timeout(5_000),
-        redirect: "error",
-        headers: { "user-agent": "techblob-ingest/2.0 (+info@kavarollc.com)" },
+      const existing = await prisma.video.findUnique({
+        where: {
+          sourceType_externalId: { sourceType: "YOUTUBE", externalId: drop.videoId },
+        },
+        select: { id: true },
       });
-      if (!res.ok) throw new Error(`feed returned ${res.status}`);
-      const xml = await res.text();
-      if (xml.length > MAX_FEED_BYTES) throw new Error("feed exceeded size limit");
-      entries = parseFeed(xml);
-      result.channelsFetched++;
-    } catch (err) {
-      console.error(`[ingest] channel ${channel.name} failed`, err);
-      result.channelsFailed++;
-      continue;
-    }
 
-    for (const entry of entries) {
-      result.seen++;
-      const categorySlug = classifyTechVideoPillar(entry.title, entry.description, channel.categorySlug);
-      const categoryId = categories.get(categorySlug) ?? null;
-
-      try {
-        const existing = await prisma.video.findUnique({
-          where: {
-            sourceType_externalId: { sourceType: "YOUTUBE", externalId: entry.videoId },
-          },
-          select: { id: true },
-        });
-
-        if (existing) {
-          await prisma.video.update({
-            where: { id: existing.id },
-            data: {
-              title: entry.title,
-              thumbnailUrl: entry.thumbnailUrl,
-              categoryId,
-            },
-          });
-          result.updated++;
-          result.byCategory[categorySlug]++;
-          continue;
-        }
-
-        await prisma.video.create({
+      if (existing) {
+        await prisma.video.update({
+          where: { id: existing.id },
           data: {
-            sourceType: "YOUTUBE",
-            externalId: entry.videoId,
-            sourceKey: `youtube/${entry.videoId}`,
-            slug: slugify(entry.title, entry.videoId),
-            title: entry.title,
-            description: entry.description || null,
-            thumbnailUrl: entry.thumbnailUrl,
-            authorName: channel.name,
-            status: "APPROVED",
-            publishedAt: entry.publishedAt,
-            viewCount: BigInt(0),
-            uploaderId: system.id,
+            title: drop.title,
+            thumbnailUrl: drop.thumbnailUrl,
             categoryId,
           },
         });
-        result.created++;
-        result.byCategory[categorySlug]++;
-      } catch (err) {
-        console.error(`[ingest] upsert failed for ${entry.videoId}`, err);
+        result.updated++;
+        result.byCategory[drop.categorySlug]++;
+        return;
+      }
+
+      await prisma.video.create({
+        data: {
+          sourceType: "YOUTUBE",
+          externalId: drop.videoId,
+          sourceKey: `youtube/${drop.videoId}`,
+          slug: slugify(drop.title, drop.videoId),
+          title: drop.title,
+          description: drop.description,
+          thumbnailUrl: drop.thumbnailUrl,
+          authorName: drop.authorName,
+          status: "APPROVED",
+          publishedAt: drop.publishedAt,
+          viewCount: BigInt(0),
+          uploaderId: system.id,
+          categoryId,
+        },
+      });
+      result.created++;
+      result.byCategory[drop.categorySlug]++;
+    } catch (err) {
+      console.error(`[ingest] upsert failed for ${drop.videoId}`, err);
+    }
+  }
+
+  const OVERALL_BUDGET_MS = 45_000;
+  const CHANNEL_BATCH_SIZE = 6;
+  const runDeadline = Date.now() + OVERALL_BUDGET_MS;
+
+  // 1. All 23 verified all-tech YouTube Atom RSS channels fetched in bounded concurrent batches.
+  for (let start = 0; start < CHANNELS.length; start += CHANNEL_BATCH_SIZE) {
+    const remainingMs = runDeadline - Date.now();
+    if (remainingMs <= 12_000) break; // reserve time for DB upserts + Hacker News discovery
+    const batch = CHANNELS.slice(start, start + CHANNEL_BATCH_SIZE);
+
+    const fetched = await Promise.allSettled(
+      batch.map(async (channel) => {
+        const feedUrl = buildChannelFeedUrl(channel.channelId);
+        const res = await fetch(feedUrl, {
+          signal: AbortSignal.timeout(Math.min(5_000, Math.max(remainingMs - 1_000, 500))),
+          redirect: "error",
+          headers: { "user-agent": "techblob-ingest/2.0 (+info@kavarollc.com)" },
+        });
+        if (!res.ok) throw new Error(`feed returned ${res.status}`);
+        const xml = await res.text();
+        if (xml.length > MAX_FEED_BYTES) throw new Error("feed exceeded size limit");
+        return { channel, entries: parseFeed(xml) };
+      }),
+    );
+
+    for (const outcome of fetched) {
+      if (outcome.status !== "fulfilled") {
+        console.error("[ingest] channel fetch failed", outcome.reason);
+        result.channelsFailed++;
+        continue;
+      }
+      result.channelsFetched++;
+      const { channel, entries } = outcome.value;
+      for (const entry of entries) {
+        if (Date.now() >= runDeadline - 8_000) break;
+        const categorySlug = classifyTechVideoPillar(entry.title, entry.description, channel.categorySlug);
+        await upsertYouTubeDrop({
+          videoId: entry.videoId,
+          title: entry.title,
+          description: entry.description || null,
+          thumbnailUrl: entry.thumbnailUrl,
+          authorName: channel.name,
+          publishedAt: entry.publishedAt,
+          categorySlug,
+        });
       }
     }
+  }
+
+  // 2. Live Hacker News Top Stories + Show HN viral video drops within remaining cron budget.
+  const hnBudgetMs = Math.max(runDeadline - Date.now() - 2_000, 0);
+  const hnDrops =
+    hnBudgetMs >= 500
+      ? await fetchHackerNewsYouTubeDrops({ deadlineMs: Math.min(hnBudgetMs, 12_000) }).catch(() => [])
+      : [];
+  result.hnCandidatesFound = hnDrops.length;
+  for (const drop of hnDrops) {
+    if (Date.now() >= runDeadline) break;
+    await upsertYouTubeDrop({
+      videoId: drop.videoId,
+      title: drop.title,
+      description: `Discovered via ${drop.sourceLabel} (${drop.score} pts).`,
+      thumbnailUrl: drop.thumbnailUrl,
+      authorName: drop.authorName,
+      publishedAt: drop.publishedAt,
+      categorySlug: drop.categorySlug,
+    });
   }
 
   return result;

@@ -129,7 +129,7 @@ try {
   check("premieres schedule renders with FTC disclosure", res?.status() === 200 && body.includes("Sponsored premiere") && body.includes("info@kavarollc.com"), `status ${res?.status()}`);
   res = await page.goto(`${base}/channels`);
   body = await page.content();
-  check("channels page lists auto-ingested tech creators", res?.status() === 200 && body.includes("Fireship") && body.includes("ThePrimeTime"), `status ${res?.status()}`);
+  check("channels page lists all-tech creators across AI, robotics, and startups", res?.status() === 200 && body.includes("Fireship") && body.includes("Boston Dynamics") && body.includes("Y Combinator") && body.includes("NVIDIA"), `status ${res?.status()}`);
   for (const slug of ["privacy", "terms", "dmca", "delete-account", "support"]) {
     res = await page.goto(`${base}/legal/${slug}`);
     body = await page.content();

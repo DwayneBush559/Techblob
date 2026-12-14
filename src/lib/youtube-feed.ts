@@ -1,5 +1,6 @@
-// Pure YouTube public Atom RSS channel registry, deterministic PRD-023 pillar
-// classifier, SSRF-safe URL builder, and XXE-safe XML feed parser.
+// Pure YouTube public Atom RSS channel registry across all avenues of tech
+// (AI, robotics, startups, hardware, space, coding, security, gadgets),
+// deterministic PRD-023 pillar classifier, SSRF-safe URL builder, and XXE-safe parser.
 // Kept DB-free so Node tests and server ingest share one exact implementation.
 
 export type TechCategorySlug =
@@ -8,11 +9,20 @@ export type TechCategorySlug =
   | "tool-premieres"
   | "builder-breakdowns";
 
+export type TechAvenue =
+  | "AI & Frontier Labs"
+  | "Robotics & Engineering"
+  | "Startups & Founders"
+  | "Hardware & Space"
+  | "Coding & Security"
+  | "Gadgets & Drops";
+
 export interface ChannelConfig {
   channelId: string;
   name: string;
   slug: string; // used for /channel/<slug> pages
   categorySlug: TechCategorySlug;
+  avenue: TechAvenue;
   tagline: string;
 }
 
@@ -20,38 +30,61 @@ const VALID_CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
 const VALID_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 export const MAX_FEED_BYTES = 2_000_000;
 
-// All 11 channel IDs live-verified against YouTube's public Atom feeds (HTTP 200)
-// and mapped 1:1 to TechBlob's four canonical PRD-023 categories.
+// All 23 channel IDs live-verified against YouTube's public Atom feeds (HTTP 200)
+// spanning AI, robotics, startups, hardware, space, coding, security, and gadgets.
 export const CHANNELS: ChannelConfig[] = [
-  { channelId: "UCsBjURrPoezykLs9EqgamOA", name: "Fireship", slug: "fireship", categorySlug: "tool-premieres", tagline: "High-intensity code reports and developer tool drops in 100 seconds" },
-  { channelId: "UCbfYPyITQ-7l4upoX8nvctg", name: "Two Minute Papers", slug: "two-minute-papers", categorySlug: "ai-fails", tagline: "Breaking AI research demos, frontier model breakthroughs, and wild edge cases" },
-  { channelId: "UCNJ1Ymd5yFuUPtn21xtRbbw", name: "AI Explained", slug: "ai-explained", categorySlug: "ai-fails", tagline: "Fast-moving AI benchmarks, agent chaos, and frontier model stress tests" },
-  { channelId: "UCUyeluBRhGPCW4rPe_UvBZQ", name: "ThePrimeTime", slug: "theprimetime", categorySlug: "terminal-speedruns", tagline: "Unfiltered terminal workflows, Vim velocity, and engineering reality checks" },
-  { channelId: "UCbRP3c757lWg9M-U7TyEkXA", name: "Theo - t3.gg", slug: "theo-t3gg", categorySlug: "builder-breakdowns", tagline: "Builder breakdowns, framework wars, and startup architecture post-mortems" },
-  { channelId: "UC9x0AN7BWHpCDHSm9NiJFJQ", name: "NetworkChuck", slug: "networkchuck", categorySlug: "terminal-speedruns", tagline: "CLI stunts, homelab security builds, and rapid-fire infrastructure hacks" },
-  { channelId: "UCBJycsmduvYEL83R_U4JriQ", name: "Marques Brownlee", slug: "mkbhd", categorySlug: "tool-premieres", tagline: "Flagship hardware premieres and first-look tech drops" },
-  { channelId: "UCXuqSBlHAE6Xw-yeJA0Tunw", name: "Linus Tech Tips", slug: "linus-tech-tips", categorySlug: "builder-breakdowns", tagline: "Apartment server racks, extreme GPU rigs, and hardware chaos" },
-  { channelId: "UCR-DXc1voovS8nhAvccRZhg", name: "Jeff Geerling", slug: "jeff-geerling", categorySlug: "builder-breakdowns", tagline: "DIY GPU clusters, Raspberry Pi racks, and hardware underground builds" },
-  { channelId: "UC9-y-6csu5WGm29I7JiwpnA", name: "Computerphile", slug: "computerphile", categorySlug: "terminal-speedruns", tagline: "Deep systems internals, security exploits, and low-level engineering" },
-  { channelId: "UCYO_jab_esuFRV4b17AJtAw", name: "3Blue1Brown", slug: "3blue1brown", categorySlug: "ai-fails", tagline: "Visual breakdowns of neural networks, transformers, and math internals" },
+  // AI & Frontier Labs
+  { channelId: "UCXZCJLdBC09xxGZ6gcdrc6A", name: "OpenAI", slug: "openai", categorySlug: "tool-premieres", avenue: "AI & Frontier Labs", tagline: "Frontier model drops, agent demos, and live AI announcements" },
+  { channelId: "UCHuiy8bXnmK5nisYHUd1J5g", name: "NVIDIA", slug: "nvidia", categorySlug: "tool-premieres", avenue: "AI & Frontier Labs", tagline: "GPU breakthroughs, robotics simulation, and physical AI keynotes" },
+  { channelId: "UCbfYPyITQ-7l4upoX8nvctg", name: "Two Minute Papers", slug: "two-minute-papers", categorySlug: "ai-fails", avenue: "AI & Frontier Labs", tagline: "Breaking AI research demos, frontier model breakthroughs, and wild edge cases" },
+  { channelId: "UCNJ1Ymd5yFuUPtn21xtRbbw", name: "AI Explained", slug: "ai-explained", categorySlug: "ai-fails", avenue: "AI & Frontier Labs", tagline: "Fast-moving AI benchmarks, agent chaos, and frontier model stress tests" },
+  { channelId: "UCYO_jab_esuFRV4b17AJtAw", name: "3Blue1Brown", slug: "3blue1brown", categorySlug: "ai-fails", avenue: "AI & Frontier Labs", tagline: "Visual breakdowns of neural networks, transformers, and math internals" },
+
+  // Robotics & Engineering
+  { channelId: "UC7vVhkEfw4nOGp8TyDk7RcQ", name: "Boston Dynamics", slug: "boston-dynamics", categorySlug: "ai-fails", avenue: "Robotics & Engineering", tagline: "Humanoid Atlas stunts, Spot deployments, and real-world robotics demos" },
+  { channelId: "UCj1VqrHhDte54oLgPG4xpuQ", name: "Stuff Made Here", slug: "stuff-made-here", categorySlug: "builder-breakdowns", avenue: "Robotics & Engineering", tagline: "Over-engineered robotic inventions, CNC builds, and wild prototypes" },
+  { channelId: "UCHnyfMqiRRG1u-2MsSQLbXA", name: "Veritasium", slug: "veritasium", categorySlug: "builder-breakdowns", avenue: "Robotics & Engineering", tagline: "Deep science, breakthrough physics, and engineering deep dives" },
+  { channelId: "UCsXVk37bltHxD1rDPwtNM8Q", name: "Kurzgesagt", slug: "kurzgesagt", categorySlug: "builder-breakdowns", avenue: "Robotics & Engineering", tagline: "Future tech, space systems, and high-stakes civilization science" },
+  { channelId: "UCSpFnDQr88xCZ80N-X7t0nQ", name: "Corridor Crew", slug: "corridor-crew", categorySlug: "ai-fails", avenue: "Robotics & Engineering", tagline: "VFX, generative AI video experiments, and creative tech stunts" },
+
+  // Startups & Founders
+  { channelId: "UCcefcZRL2oaA_uBNeo5UOWg", name: "Y Combinator", slug: "y-combinator", categorySlug: "builder-breakdowns", avenue: "Startups & Founders", tagline: "Startup launches, founder stories, AI company breakdowns, and pitch teardowns" },
+  { channelId: "UC4QZ_LsYcvcq7qOsOhpAX4A", name: "ColdFusion", slug: "coldfusion", categorySlug: "builder-breakdowns", avenue: "Startups & Founders", tagline: "Big tech rivalries, startup meltdowns, and silicon industry documentaries" },
+  { channelId: "UCbRP3c757lWg9M-U7TyEkXA", name: "Theo - t3.gg", slug: "theo-t3gg", categorySlug: "builder-breakdowns", avenue: "Startups & Founders", tagline: "Builder breakdowns, framework wars, and startup architecture post-mortems" },
+
+  // Hardware & Space
+  { channelId: "UC6uKrU_WqJ1R2HMTY3LIx5Q", name: "Everyday Astronaut", slug: "everyday-astronaut", categorySlug: "tool-premieres", avenue: "Hardware & Space", tagline: "Orbital rocket launches, aerospace hardware tours, and engine tests" },
+  { channelId: "UCXuqSBlHAE6Xw-yeJA0Tunw", name: "Linus Tech Tips", slug: "linus-tech-tips", categorySlug: "builder-breakdowns", avenue: "Hardware & Space", tagline: "Apartment server racks, extreme GPU rigs, and hardware chaos" },
+  { channelId: "UCR-DXc1voovS8nhAvccRZhg", name: "Jeff Geerling", slug: "jeff-geerling", categorySlug: "builder-breakdowns", avenue: "Hardware & Space", tagline: "DIY GPU clusters, Raspberry Pi racks, and hardware underground builds" },
+  { channelId: "UCS0N5baNlQWJCUrhCEo8WlA", name: "Ben Eater", slug: "ben-eater", categorySlug: "terminal-speedruns", avenue: "Hardware & Space", tagline: "Breadboard CPUs, bare-metal electronics, and networking from scratch" },
+
+  // Coding & Security
+  { channelId: "UCsBjURrPoezykLs9EqgamOA", name: "Fireship", slug: "fireship", categorySlug: "tool-premieres", avenue: "Coding & Security", tagline: "High-intensity code reports and developer tool drops in 100 seconds" },
+  { channelId: "UCUyeluBRhGPCW4rPe_UvBZQ", name: "ThePrimeTime", slug: "theprimetime", categorySlug: "terminal-speedruns", avenue: "Coding & Security", tagline: "Unfiltered terminal workflows, Vim velocity, and engineering reality checks" },
+  { channelId: "UC9x0AN7BWHpCDHSm9NiJFJQ", name: "NetworkChuck", slug: "networkchuck", categorySlug: "terminal-speedruns", avenue: "Coding & Security", tagline: "CLI stunts, homelab security builds, and rapid-fire infrastructure hacks" },
+  { channelId: "UC9-y-6csu5WGm29I7JiwpnA", name: "Computerphile", slug: "computerphile", categorySlug: "terminal-speedruns", avenue: "Coding & Security", tagline: "Deep systems internals, security exploits, and low-level engineering" },
+
+  // Gadgets & Drops
+  { channelId: "UCBJycsmduvYEL83R_U4JriQ", name: "Marques Brownlee", slug: "mkbhd", categorySlug: "tool-premieres", avenue: "Gadgets & Drops", tagline: "Flagship hardware premieres and first-look tech drops" },
+  { channelId: "UCVYamHliCI9rw1tHR1xbkfw", name: "Dave2D", slug: "dave2d", categorySlug: "tool-premieres", avenue: "Gadgets & Drops", tagline: "Clean laptop, mobile silicon, and flagship device teardowns" },
 ];
 
 const PILLAR_RULES: ReadonlyArray<{ slug: TechCategorySlug; pattern: RegExp }> = [
   {
     slug: "ai-fails",
-    pattern: /\b(ai|llm|gpt|claude|gemini|grok|agent|robot|bot|hallucinat|prompt injection|deepfake|openai|anthropic|benchmark|neural|model)\b/i,
+    pattern: /\b(ai|llm|gpt|claude|gemini|grok|agent|robot|robotics|humanoid|atlas|drone|autonomous|bot|hallucinat|prompt injection|deepfake|openai|anthropic|benchmark|neural|model)\b/i,
   },
   {
     slug: "terminal-speedruns",
-    pattern: /\b(vim|neovim|tmux|terminal|bash|zsh|cli|speedrun|linux|kernel|assembly|rust|exploit|hack|ctf|reverse engineer|git|docker|kubernetes|ssh)\b/i,
+    pattern: /\b(vim|neovim|tmux|terminal|bash|zsh|cli|speedrun|linux|kernel|assembly|rust|exploit|hack|ctf|reverse engineer|git|docker|kubernetes|ssh|breadboard|cpu|zero[- ]day|cybersecurity)\b/i,
   },
   {
     slug: "tool-premieres",
-    pattern: /\b(release|launch|premiere|new tool|first look|hands[- ]on|review|unbox|announce|v\d+\.\d+|framework|sdk|ide|cursor|copilot|hardware drop)\b/i,
+    pattern: /\b(release|launch|premiere|new tool|first look|hands[- ]on|review|unbox|announce|v\d+\.\d+|framework|sdk|ide|cursor|copilot|hardware drop|keynote|starship|blackwell|iphone|macbook|chip)\b/i,
   },
   {
     slug: "builder-breakdowns",
-    pattern: /\b(post[- ]mortem|drama|startup|founder|outage|incident|server rack|homelab|cluster|gpu|built|architecture|breakdown|why .+ failed|roast)\b/i,
+    pattern: /\b(post[- ]mortem|drama|startup|founder|yc|y combinator|fundrais|pitch|valuation|outage|incident|server rack|homelab|cluster|gpu|built|architecture|breakdown|why .+ failed|roast|engineering)\b/i,
   },
 ];
 
@@ -78,6 +111,38 @@ export function classifyTechVideoPillar(
   }
 
   return bestSlug;
+}
+
+/** Strict SSRF-safe YouTube video ID extractor from youtube.com / youtu.be URLs. */
+export function extractYouTubeIdFromUrl(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed || trimmed.length > 500) return null;
+  if (VALID_VIDEO_ID.test(trimmed)) return trimmed;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+  if (parsed.username || parsed.password) return null;
+
+  const host = parsed.hostname.toLowerCase().replace(/^www\.|^m\./, "");
+  if (host === "youtu.be") {
+    const id = parsed.pathname.slice(1).split("/")[0] ?? "";
+    return VALID_VIDEO_ID.test(id) ? id : null;
+  }
+  if (host === "youtube.com" || host === "youtube-nocookie.com") {
+    const v = parsed.searchParams.get("v");
+    if (v && VALID_VIDEO_ID.test(v)) return v;
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    if (parts.length >= 2 && ["shorts", "embed", "live"].includes(parts[0]!)) {
+      const id = parts[1]!;
+      return VALID_VIDEO_ID.test(id) ? id : null;
+    }
+  }
+  return null;
 }
 
 /** Strict SSRF-safe YouTube Atom RSS URL builder. */

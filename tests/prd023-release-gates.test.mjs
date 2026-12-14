@@ -14,8 +14,11 @@ import {
   buildChannelFeedUrl,
   CHANNELS,
   classifyTechVideoPillar,
+  extractYouTubeIdFromUrl,
   parseFeed,
 } from "../src/lib/youtube-feed.ts";
+import { fetchHackerNewsYouTubeDrops } from "../src/lib/viral-sources.ts";
+import { groupVideosByDropDay } from "../src/lib/daily-groups.ts";
 
 test("PRD-023 GATE 1: 10,000 view beacons buffer in Redis and flush atomically with zero lost deltas", async () => {
   const redis = new PreviewRedis();
@@ -179,19 +182,27 @@ test("PRD-023 GATE 3: VAST 4.0 / VMAP parser blocks XXE & SSRF and degrades clea
   assert.equal(timedOut, null);
 });
 
-test("Automated YouTube RSS seeding maps all 11 channels strictly to PRD-023 categories & classifies viral clips", () => {
+test("Automated YouTube RSS seeding maps all 23 all-tech channels strictly to PRD-023 categories & classifies viral clips", () => {
   const validSlugs = new Set(TECH_CATEGORIES.map((c) => c.slug));
-  assert.ok(CHANNELS.length >= 11, "Expected expanded roster of verified public YouTube RSS tech channels");
+  assert.equal(CHANNELS.length, 23, "Expected 23 verified all-tech YouTube RSS channels");
+  const avenues = new Set(CHANNELS.map((c) => c.avenue));
+  assert.equal(avenues.size, 6, "Expected all 6 tech avenues (AI, Robotics, Startups, Hardware/Space, Coding, Gadgets)");
   for (const ch of CHANNELS) {
     assert.ok(validSlugs.has(ch.categorySlug), `${ch.name} mapped to invalid category ${ch.categorySlug}`);
     assert.match(buildChannelFeedUrl(ch.channelId), /^https:\/\/www\.youtube\.com\/feeds\/videos\.xml\?channel_id=UC[A-Za-z0-9_-]{22}$/);
   }
   assert.throws(() => buildChannelFeedUrl("https://169.254.169.254/latest"));
 
-  assert.equal(classifyTechVideoPillar("AI Agent Deleted Production Database During Live Demo"), "ai-fails");
+  assert.equal(classifyTechVideoPillar("Humanoid Robot Atlas Backflips After AI Model Update"), "ai-fails");
   assert.equal(classifyTechVideoPillar("Neovim + tmux Terminal Speedrun in Rust Under 60 Seconds"), "terminal-speedruns");
   assert.equal(classifyTechVideoPillar("First Look: New Developer CLI Framework v2.0 Launch"), "tool-premieres");
-  assert.equal(classifyTechVideoPillar("Startup Outage Post-Mortem: DIY Apartment GPU Server Rack"), "builder-breakdowns");
+  assert.equal(classifyTechVideoPillar("Y Combinator Startup Post-Mortem: DIY Apartment GPU Server Rack"), "builder-breakdowns");
+
+  assert.equal(extractYouTubeIdFromUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(extractYouTubeIdFromUrl("https://youtu.be/dQw4w9WgXcQ?t=12"), "dQw4w9WgXcQ");
+  assert.equal(extractYouTubeIdFromUrl("https://www.youtube.com/shorts/dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(extractYouTubeIdFromUrl("https://evil-youtube.com/watch?v=dQw4w9WgXcQ"), null);
+  assert.equal(extractYouTubeIdFromUrl("javascript:alert(1)"), null);
 
   const sampleAtom = `<?xml version="1.0" encoding="UTF-8"?>
     <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
@@ -216,4 +227,82 @@ test("Automated YouTube RSS seeding maps all 11 channels strictly to PRD-023 cat
 
   // XXE blocked in RSS XML too
   assert.deepEqual(parseFeed("<!DOCTYPE feed [ <!ENTITY xxe SYSTEM 'file:///etc/passwd'> ]><feed/>"), []);
+});
+
+test("Hacker News multi-source viral video seeder extracts verified YouTube drops and degrades safely", async () => {
+  const mockFetch = async (url) => {
+    const target = String(url);
+    if (target.endsWith("/showstories.json")) return new Response(JSON.stringify([101, 102]), { status: 200 });
+    if (target.endsWith("/topstories.json")) return new Response(JSON.stringify([103]), { status: 200 });
+    if (target.endsWith("/item/101.json")) {
+      return new Response(
+        JSON.stringify({ id: 101, type: "story", title: "Show HN: Open-source humanoid robot arm", url: "https://youtu.be/abc123XYZ89", time: 1797120000, score: 340 }),
+        { status: 200 },
+      );
+    }
+    if (target.endsWith("/item/102.json")) {
+      return new Response(
+        JSON.stringify({ id: 102, type: "story", title: "Regular blog article", url: "https://example.com/post", time: 1797120000, score: 50 }),
+        { status: 200 },
+      );
+    }
+    if (target.endsWith("/item/103.json")) {
+      return new Response(
+        JSON.stringify({ id: 103, type: "story", title: "Startup GPU cluster demo", url: "https://www.youtube.com/watch?v=def456UVW12", time: 1797110000, score: 210 }),
+        { status: 200 },
+      );
+    }
+    if (target.includes("youtube.com/oembed")) {
+      return new Response(
+        JSON.stringify({ title: "Verified Tech Demo Video", author_name: "OpenRoboticsLab", thumbnail_url: "https://i.ytimg.com/vi/abc123XYZ89/hqdefault.jpg" }),
+        { status: 200 },
+      );
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  const drops = await fetchHackerNewsYouTubeDrops({ fetchImpl: mockFetch, maxStoriesPerFeed: 5 });
+  assert.equal(drops.length, 2);
+  assert.equal(drops[0]?.videoId, "abc123XYZ89");
+  assert.equal(drops[0]?.sourceLabel, "Show HN");
+  assert.equal(drops[0]?.categorySlug, "ai-fails");
+  assert.equal(drops[1]?.videoId, "def456UVW12");
+
+  // Graceful empty array on complete upstream failure
+  const empty = await fetchHackerNewsYouTubeDrops({
+    fetchImpl: async () => {
+      throw new Error("network down");
+    },
+  });
+  assert.deepEqual(empty, []);
+});
+
+test("Daily drop wall groups videos into Today's Drops, Yesterday's Drops, and date-stamped sections", () => {
+  const now = new Date("2026-12-13T18:00:00Z");
+  const mk = (id, publishedAt) => ({
+    id,
+    slug: id,
+    title: id,
+    thumbnailUrl: null,
+    durationSec: 30,
+    viewCount: "10",
+    publishedAt,
+    categoryName: "AI Fails",
+    uploaderName: "OpenAI",
+  });
+  const groups = groupVideosByDropDay(
+    [
+      mk("v1", "2026-12-13T15:00:00Z"),
+      mk("v2", "2026-12-13T08:00:00Z"),
+      mk("v3", "2026-12-12T20:00:00Z"),
+      mk("v4", "2026-12-10T12:00:00Z"),
+    ],
+    now,
+  );
+  assert.equal(groups.length, 3);
+  assert.equal(groups[0]?.label, "Today's Drops");
+  assert.equal(groups[0]?.isToday, true);
+  assert.equal(groups[0]?.items.length, 2);
+  assert.equal(groups[1]?.label, "Yesterday's Drops");
+  assert.equal(groups[2]?.dayKey, "2026-12-10");
 });
