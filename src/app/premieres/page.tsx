@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { getFeedPage, EMPTY_FEED } from "@/lib/feed";
 import { planPremiereSlots } from "@/lib/techblob";
+import { resolveDisplaySlotConfig } from "@/lib/ad-network";
 import InfiniteFeed from "@/components/InfiniteFeed";
 import AdBanner from "@/components/AdBanner";
 
@@ -110,6 +111,7 @@ export default async function PremieresPage() {
             initialItems={firstPage.items}
             initialCursor={firstPage.nextCursor}
             category="tool-premieres"
+            inFeedAdSlot={resolveDisplaySlotConfig("inFeed")}
           />
         )}
       </section>

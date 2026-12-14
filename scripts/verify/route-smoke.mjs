@@ -127,6 +127,18 @@ try {
   res = await page.goto(`${base}/premieres`);
   body = await page.content();
   check("premieres schedule renders with FTC disclosure", res?.status() === 200 && body.includes("Sponsored premiere") && body.includes("info@kavarollc.com"), `status ${res?.status()}`);
+  res = await page.goto(`${base}/advertise`);
+  body = await page.content();
+  check("advertise media kit page renders with VAST & IAB specs", res?.status() === 200 && body.includes("VAST 4.0") && body.includes("info@kavarollc.com"), `status ${res?.status()}`);
+  await shot(page, "08-advertise");
+  const adsTxt = await page.request.get(`${base}/ads.txt`);
+  check("/ads.txt serves text/plain Authorized Digital Sellers", adsTxt.status() === 200 && (adsTxt.headers()["content-type"] ?? "").includes("text/plain") && (await adsTxt.text()).includes("Kavaro LLC"));
+  const robotsTxt = await page.request.get(`${base}/robots.txt`);
+  check("/robots.txt allows Google ad verification crawlers", robotsTxt.status() === 200 && (await robotsTxt.text()).includes("Mediapartners-Google"));
+  const adEv = await page.request.post(`${base}/api/ads/event`, { data: { event: "impression", slot: "preroll" } });
+  check("/api/ads/event accepts ad telemetry with 202", adEv.status() === 202, `status ${adEv.status()}`);
+  res = await page.goto(`${base}/admin/revenue`);
+  check("revenue console is hidden from signed-out visitors", res?.status() === 404, `status ${res?.status()}`);
   res = await page.goto(`${base}/channels`);
   body = await page.content();
   check("channels page lists all-tech creators across AI, robotics, and startups", res?.status() === 200 && body.includes("Fireship") && body.includes("Boston Dynamics") && body.includes("Y Combinator") && body.includes("NVIDIA"), `status ${res?.status()}`);
@@ -166,6 +178,9 @@ try {
   body = await staff.locator("main").innerText();
   check("staff report queue lists both open reports", res?.status() === 200 && /\b2 open\b/.test(body), `status ${res?.status()}`);
   await shot(staff, "06-report-queue");
+  res = await staff.goto(`${base}/admin/revenue`);
+  body = await staff.locator("main").innerText();
+  check("staff revenue console renders live ad telemetry", res?.status() === 200 && body.includes("Ad Revenue") && /pre-roll impressions/i.test(body), `status ${res?.status()}`);
 
   // Viewer: block a commenter, then delete the account.
   const feed = await api(viewer, "GET", "/api/videos?limit=48");

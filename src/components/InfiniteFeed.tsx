@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import VideoCard from "@/components/VideoCard";
 import AdBanner from "@/components/AdBanner";
+import type { ResolvedDisplaySlot } from "@/lib/ad-network";
 import { groupVideosByDropDay } from "@/lib/daily-groups";
 import type { FeedPageDto, VideoCardDto } from "@/lib/types";
 
@@ -27,6 +28,7 @@ interface InfiniteFeedProps {
   excludeId?: string;
   groupByDate?: boolean;
   referenceNowIso?: string;
+  inFeedAdSlot?: ResolvedDisplaySlot;
 }
 
 export default function InfiniteFeed({
@@ -38,6 +40,7 @@ export default function InfiniteFeed({
   excludeId,
   groupByDate = false,
   referenceNowIso,
+  inFeedAdSlot,
 }: InfiniteFeedProps) {
   const [items, setItems] = useState<VideoCardDto[]>(
     excludeId ? initialItems.filter((v) => v.id !== excludeId) : initialItems,
@@ -130,7 +133,11 @@ export default function InfiniteFeed({
                     <Fragment key={video.id}>
                       <VideoCard video={video} />
                       {showAd && (
-                        <AdBanner slot="inFeed" className="sm:col-span-2 lg:col-span-1" />
+                        <AdBanner
+                          slot="inFeed"
+                          resolvedSlot={inFeedAdSlot}
+                          className="sm:col-span-2 lg:col-span-1"
+                        />
                       )}
                     </Fragment>
                   );
@@ -145,7 +152,11 @@ export default function InfiniteFeed({
             <Fragment key={video.id}>
               <VideoCard video={video} />
               {(i + 1) % AD_EVERY === 0 && (
-                <AdBanner slot="inFeed" className="sm:col-span-2 lg:col-span-1" />
+                <AdBanner
+                  slot="inFeed"
+                  resolvedSlot={inFeedAdSlot}
+                  className="sm:col-span-2 lg:col-span-1"
+                />
               )}
             </Fragment>
           ))}

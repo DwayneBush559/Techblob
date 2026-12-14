@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
+import Script from "next/script";
 import HeaderUser from "@/components/HeaderUser";
+import { parseAdSenseClient } from "@/lib/ad-network";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -28,9 +30,23 @@ const NAV_LINKS = [
 ];
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const adsenseClient =
+    process.env.TECHBLOB_PREVIEW === "1"
+      ? null
+      : parseAdSenseClient(process.env.NEXT_PUBLIC_ADSENSE_CLIENT);
+
   return (
     <html lang="en">
       <body className="min-h-screen">
+        {adsenseClient ? (
+          <Script
+            id="adsense-loader"
+            async
+            strategy="afterInteractive"
+            src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${adsenseClient}`}
+            crossOrigin="anonymous"
+          />
+        ) : null}
         <header className="sticky top-0 z-40 border-b border-surface-border bg-surface/95 backdrop-blur">
           <div className="mx-auto flex h-14 max-w-7xl items-center gap-4 px-3 sm:px-4">
             <Link href="/" className="text-xl font-black tracking-tight">
@@ -69,6 +85,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Link href="/" className="hover:text-white">Home</Link>
               <Link href="/trending" className="hover:text-white">Trending</Link>
               <Link href="/premieres" className="hover:text-white">Premieres</Link>
+              <Link href="/advertise" className="hover:text-white">Advertise</Link>
               <Link href="/channels" className="hover:text-white">Channels</Link>
               <Link href="/search" className="hover:text-white">Search</Link>
               <Link href="/upload" className="hover:text-white">Submit a Video</Link>
