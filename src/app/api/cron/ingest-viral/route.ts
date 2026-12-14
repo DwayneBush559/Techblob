@@ -1,1 +1,3 @@
-export { GET, POST, runtime, maxDuration } from "../ingest-youtube/route";
+export { GET, POST } from "../ingest-youtube/route";
+export const runtime = "nodejs";
+export const maxDuration = 60;

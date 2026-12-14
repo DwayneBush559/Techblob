@@ -38,6 +38,7 @@ export async function getFeedPage(
       viewCount: true,
       publishedAt: true,
       authorName: true,
+      sourceType: true,
       category: { select: { name: true } },
       uploader: { select: { username: true } },
     },
@@ -57,6 +58,7 @@ export async function getFeedPage(
       publishedAt: v.publishedAt?.toISOString() ?? null,
       categoryName: v.category?.name ?? null,
       uploaderName: v.authorName ?? v.uploader.username,
+      sourceType: v.sourceType,
     })),
     nextCursor: hasMore ? page[page.length - 1]!.id : null,
   };

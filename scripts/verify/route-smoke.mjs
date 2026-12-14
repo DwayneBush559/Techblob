@@ -141,7 +141,12 @@ try {
   check("revenue console is hidden from signed-out visitors", res?.status() === 404, `status ${res?.status()}`);
   res = await page.goto(`${base}/channels`);
   body = await page.content();
-  check("channels page lists all-tech creators across AI, robotics, and startups", res?.status() === 200 && body.includes("Fireship") && body.includes("Boston Dynamics") && body.includes("Y Combinator") && body.includes("NVIDIA"), `status ${res?.status()}`);
+  check("channels page lists culture, entertainment & all-tech creators plus non-YouTube feeds", res?.status() === 200 && body.includes("WIRED") && body.includes("Complex") && body.includes("Vimeo") && body.includes("Dailymotion") && body.includes("PeerTube") && body.includes("NASA"), `status ${res?.status()}`);
+  await shot(page, "10-channels");
+  res = await page.goto(`${base}/about`);
+  body = await page.content();
+  check("about page clearly explains TechBlob with working pillar links and DMCA-1087058", res?.status() === 200 && body.includes("What is TechBlob?") && body.includes("/category/ai-fails") && !body.includes('href="/category/ai"') && body.includes("DMCA-1087058"), `status ${res?.status()}`);
+  await shot(page, "09-about");
   for (const slug of ["privacy", "terms", "dmca", "delete-account", "support"]) {
     res = await page.goto(`${base}/legal/${slug}`);
     body = await page.content();

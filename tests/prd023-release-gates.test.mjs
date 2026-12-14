@@ -25,6 +25,14 @@ import {
   parseFeed,
 } from "../src/lib/youtube-feed.ts";
 import { fetchHackerNewsYouTubeDrops } from "../src/lib/viral-sources.ts";
+import {
+  buildExternalEmbedSpec,
+  fetchDailymotionDrops,
+  fetchNasaDirectMp4Drops,
+  fetchPeerTubeDrops,
+  MULTIPLATFORM_SOURCES,
+  parseVimeoRssXml,
+} from "../src/lib/multiplatform-sources.ts";
 import { groupVideosByDropDay } from "../src/lib/daily-groups.ts";
 
 test("PRD-023 GATE 1: 10,000 view beacons buffer in Redis and flush atomically with zero lost deltas", async () => {
@@ -189,11 +197,12 @@ test("PRD-023 GATE 3: VAST 4.0 / VMAP parser blocks XXE & SSRF and degrades clea
   assert.equal(timedOut, null);
 });
 
-test("Automated YouTube RSS seeding maps all 23 all-tech channels strictly to PRD-023 categories & classifies viral clips", () => {
+test("Automated YouTube RSS seeding maps all 31 culture & all-tech channels strictly to PRD-023 categories & classifies viral clips", () => {
   const validSlugs = new Set(TECH_CATEGORIES.map((c) => c.slug));
-  assert.equal(CHANNELS.length, 23, "Expected 23 verified all-tech YouTube RSS channels");
+  assert.equal(CHANNELS.length, 31, "Expected 31 verified culture + all-tech YouTube RSS channels");
   const avenues = new Set(CHANNELS.map((c) => c.avenue));
-  assert.equal(avenues.size, 6, "Expected all 6 tech avenues (AI, Robotics, Startups, Hardware/Space, Coding, Gadgets)");
+  assert.equal(avenues.size, 7, "Expected all 7 avenues (Culture/Artists/Entertainment, AI, Robotics, Startups, Hardware/Space, Coding, Gadgets)");
+  assert.ok(avenues.has("Culture, Artists & Entertainment"));
   for (const ch of CHANNELS) {
     assert.ok(validSlugs.has(ch.categorySlug), `${ch.name} mapped to invalid category ${ch.categorySlug}`);
     assert.match(buildChannelFeedUrl(ch.channelId), /^https:\/\/www\.youtube\.com\/feeds\/videos\.xml\?channel_id=UC[A-Za-z0-9_-]{22}$/);
@@ -400,4 +409,123 @@ test("Ad-revenue stack: IAB ads.txt builder, AdSense slot gating, direct-sold JS
   assert.equal(isSafeAdUrl("https://[fe80::1]/ad.mp4"), null);
   assert.equal(isSafeAdUrl("https://fcdn.example.com/ad.mp4"), "https://fcdn.example.com/ad.mp4");
   assert.equal(isSafeAdUrl("https://fd.example.com/spot.mp4"), "https://fd.example.com/spot.mp4");
+});
+
+test("Multi-platform non-YouTube video sources: Vimeo, Dailymotion, PeerTube, NASA direct MP4s & strict embed guards", async () => {
+  assert.ok(MULTIPLATFORM_SOURCES.length >= 5);
+
+  // 1. Strict embed builder allows valid IDs and blocks XSS / injection attempts
+  assert.equal(
+    buildExternalEmbedSpec("VIMEO", "123456789")?.embedUrl,
+    "https://player.vimeo.com/video/123456789?autoplay=1&dnt=1",
+  );
+  assert.equal(buildExternalEmbedSpec("VIMEO", "123?evil=1"), null);
+  assert.equal(
+    buildExternalEmbedSpec("DAILYMOTION", "xc56d9u")?.embedUrl,
+    "https://geo.dailymotion.com/player.html?video=xc56d9u",
+  );
+  assert.equal(buildExternalEmbedSpec("DAILYMOTION", "../bad"), null);
+  assert.equal(
+    buildExternalEmbedSpec("PEERTUBE", "8e74eea4-1c09-439c-b23d-e8e0c075ee67")?.embedUrl,
+    "https://tilvids.com/videos/embed/8e74eea4-1c09-439c-b23d-e8e0c075ee67?autoplay=1",
+  );
+  assert.equal(buildExternalEmbedSpec("PEERTUBE", "not-a-uuid"), null);
+
+  // 2. Vimeo RSS parser blocks XXE and validates i.vimeocdn.com thumbnails
+  assert.deepEqual(
+    parseVimeoRssXml("<!DOCTYPE rss [<!ENTITY xxe SYSTEM 'file:///etc/passwd'>]><rss/>", "Vimeo"),
+    [],
+  );
+  const vimeoItems = parseVimeoRssXml(
+    `<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <channel><item>
+        <title>AI Cinema Music Video Premiere</title>
+        <link>https://vimeo.com/987654321</link>
+        <dc:creator>Studio Artist</dc:creator>
+        <pubDate>Sun, 13 Dec 2026 12:00:00 +0000</pubDate>
+        <media:thumbnail url="https://i.vimeocdn.com/video/12345_640x360.jpg" />
+      </item></channel>
+    </rss>`,
+    "Vimeo Staff Picks",
+  );
+  assert.equal(vimeoItems.length, 1);
+  assert.equal(vimeoItems[0]?.sourceType, "VIMEO");
+  assert.equal(vimeoItems[0]?.externalId, "987654321");
+  assert.equal(vimeoItems[0]?.thumbnailUrl, "https://i.vimeocdn.com/video/12345_640x360.jpg");
+
+  // 3. Dailymotion, PeerTube & NASA direct MP4 fetchers validate hosts and return playable assets
+  const dm = await fetchDailymotionDrops(async () =>
+    new Response(
+      JSON.stringify({
+        list: [
+          {
+            id: "xc56d9u",
+            title: "Artists react to AI music studios",
+            thumbnail_720_url: "https://s1.dmcdn.net/v/test/x720",
+            "owner.screenname": "TechCulture",
+            created_time: 1797120000,
+            duration: 185,
+          },
+          { id: "bad/id", title: "Injected" },
+        ],
+      }),
+      { status: 200 },
+    ),
+  );
+  assert.equal(dm.length, 1);
+  assert.equal(dm[0]?.sourceType, "DAILYMOTION");
+
+  const pt = await fetchPeerTubeDrops(async () =>
+    new Response(
+      JSON.stringify({
+        data: [
+          {
+            uuid: "8e74eea4-1c09-439c-b23d-e8e0c075ee67",
+            name: "Linux Kernel Speedrun Breakdown",
+            previewPath: "/lazy-static/previews/test.jpg",
+            channel: { displayName: "OpenTech" },
+            publishedAt: "2026-12-13T10:00:00Z",
+            duration: 420,
+          },
+        ],
+      }),
+      { status: 200 },
+    ),
+  );
+  assert.equal(pt.length, 1);
+  assert.equal(pt[0]?.sourceType, "PEERTUBE");
+  assert.equal(pt[0]?.thumbnailUrl, "https://tilvids.com/lazy-static/previews/test.jpg");
+
+  const nasa = await fetchNasaDirectMp4Drops(async (url) => {
+    const s = String(url);
+    if (s.includes("images-api.nasa.gov")) {
+      return new Response(
+        JSON.stringify({
+          collection: {
+            items: [
+              {
+                href: "http://images-assets.nasa.gov/video/NASA-ROBO-1/collection.json",
+                data: [{ nasa_id: "NASA-ROBO-1", title: "Lunar Robotics Rover Test", date_created: "2026-12-12T10:00:00Z" }],
+                links: [{ rel: "preview", href: "http://images-assets.nasa.gov/video/NASA-ROBO-1/thumb.jpg" }],
+              },
+            ],
+          },
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      JSON.stringify([
+        "https://images-assets.nasa.gov/video/NASA-ROBO-1/NASA-ROBO-1~medium.mp4",
+        "https://evil.example.com/spoof.mp4",
+      ]),
+      { status: 200 },
+    );
+  });
+  assert.equal(nasa.length, 1);
+  assert.equal(nasa[0]?.sourceType, "UPLOAD");
+  assert.equal(
+    nasa[0]?.directMp4Url,
+    "https://images-assets.nasa.gov/video/NASA-ROBO-1/NASA-ROBO-1~medium.mp4",
+  );
 });

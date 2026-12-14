@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
+import { platformBadgeLabel } from "@/lib/multiplatform-sources";
 import type { VideoCardDto } from "@/lib/types";
 
 const ON_AIR_WINDOW_MS = 6 * 3_600_000;
@@ -19,25 +20,33 @@ function formatDuration(sec: number | null): string | null {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-function isFreshDrop(publishedAt: string | null): boolean {
+function isFreshDrop(publishedAt: string | null, referenceNowMs?: number): boolean {
   if (!publishedAt) return false;
   const ts = Date.parse(publishedAt);
   if (!Number.isFinite(ts)) return false;
-  const ageMs = Date.now() - ts;
+  const now = referenceNowMs ?? Date.now();
+  const ageMs = now - ts;
   return ageMs >= 0 && ageMs <= ON_AIR_WINDOW_MS;
 }
 
-export default function VideoCard({ video }: { video: VideoCardDto }) {
+export default function VideoCard({
+  video,
+  referenceNowMs,
+}: {
+  video: VideoCardDto;
+  referenceNowMs?: number;
+}) {
   const duration = formatDuration(video.durationSec);
-  const fresh = isFreshDrop(video.publishedAt);
+  const fresh = isFreshDrop(video.publishedAt, referenceNowMs);
+  const platform = platformBadgeLabel(video.sourceType);
 
   return (
     <Link
       href={`/watch/${video.slug}`}
-      className="group block overflow-hidden rounded-lg border border-surface-border/70 bg-surface-raised transition hover:-translate-y-0.5 hover:border-neutral-600 hover:shadow-lg hover:shadow-black/40"
+      className="group block overflow-hidden rounded-xl border border-white/[0.08] bg-surface-raised transition duration-200 hover:-translate-y-0.5 hover:border-white/25 hover:shadow-xl hover:shadow-black/50"
       prefetch={false}
     >
-      <div className="relative aspect-video bg-black">
+      <div className="relative aspect-video overflow-hidden bg-black">
         {video.thumbnailUrl ? (
           <Image
             src={video.thumbnailUrl}
@@ -46,7 +55,7 @@ export default function VideoCard({ video }: { video: VideoCardDto }) {
             loading="eager"
             unoptimized={video.thumbnailUrl.startsWith("/api/")}
             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-            className="object-cover transition duration-300 group-hover:scale-105"
+            className="object-cover transition duration-500 group-hover:scale-[1.04]"
           />
         ) : (
           <div className="flex h-full items-center justify-center text-neutral-600">
@@ -55,27 +64,35 @@ export default function VideoCard({ video }: { video: VideoCardDto }) {
             </svg>
           </div>
         )}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/25" />
+
         {fresh ? (
-          <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded bg-black/85 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-white ring-1 ring-brand/70">
+          <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/80 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-white ring-1 ring-brand/70 backdrop-blur-md">
             <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true" />
             ON AIR
           </span>
         ) : video.categoryName ? (
-          <span className="absolute left-1.5 top-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-neutral-200">
+          <span className="absolute left-2 top-2 rounded-full border border-white/10 bg-black/70 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-neutral-100 backdrop-blur-md">
             {video.categoryName}
           </span>
         ) : null}
+
+        <span className="absolute right-2 top-2 rounded-full border border-white/10 bg-black/65 px-2 py-0.5 text-[10px] font-normal text-neutral-200 backdrop-blur-md">
+          {platform}
+        </span>
+
         {duration && (
-          <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[11px] font-normal tabular-nums text-neutral-100">
+          <span className="absolute bottom-2 right-2 rounded bg-black/85 px-1.5 py-0.5 text-[11px] font-normal tabular-nums text-neutral-100">
             {duration}
           </span>
         )}
       </div>
-      <div className="p-2.5">
-        <h3 className="line-clamp-2 text-sm font-medium leading-snug text-neutral-100 group-hover:text-brand">
+
+      <div className="p-3">
+        <h3 className="line-clamp-2 text-sm font-medium leading-snug text-neutral-100 transition group-hover:text-white">
           {video.title}
         </h3>
-        <p className="mt-1 text-xs font-normal text-neutral-400">
+        <p className="mt-1.5 text-xs font-normal text-neutral-400">
           {formatViews(video.viewCount)} views · {video.uploaderName}
           {fresh && video.categoryName ? ` · ${video.categoryName}` : ""}
         </p>
